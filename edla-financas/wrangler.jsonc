@@ -18,8 +18,11 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Aviso diário no celular: 11:00 UTC = 08:00 em Brasília.
+  "triggers": { "crons": ["0 11 * * *"] },
   "vars": {
     "MAX_USERS": "2",
+    "VAPID_SUBJECT": "https://edla-financas.luizapps-50a.workers.dev",
     "FIREBASE_PROJECT_ID": "edila-financas"
   }
 }

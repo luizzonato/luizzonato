@@ -88,6 +88,18 @@ jobs:
           fi
           printf '%s' "$ALLOWED_EMAILS" | npx wrangler secret put ALLOWED_EMAILS
 
+      - name: Chaves do aviso no celular (push, opcional)
+        env:
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: |
+          if [ -z "$VAPID_PUBLIC_KEY" ] || [ -z "$VAPID_PRIVATE_KEY" ]; then
+            echo "Sem chaves VAPID: o aviso no celular fica desligado (o resto do app funciona normal)."
+            exit 0
+          fi
+          printf '%s' "$VAPID_PUBLIC_KEY" | npx wrangler secret put VAPID_PUBLIC_KEY
+          printf '%s' "$VAPID_PRIVATE_KEY" | npx wrangler secret put VAPID_PRIVATE_KEY
+
       - name: Preparar a chave de assinatura do APK
         id: key
         env:

@@ -1,6 +1,7 @@
 // Edla Finanças - API (Cloudflare Workers + D1).
 // Os arquivos estáticos (HTML/CSS/JS) são servidos pelo binding "assets";
 // este Worker só atende /api/*.
+import { sendDailyPush, sendToSub } from './push.js';
 
 // As categorias ficam na tabela `categories` (editáveis pelo app).
 const KINDS = ['expense', 'installment', 'fixed', 'income'];
@@ -336,6 +337,42 @@ async function handleApi(request, env, url) {
     return json({ show_online: Boolean(on) });
   }
 
+  // ---- avisos no celular (push) ----
+  if (pathname === '/api/push/key' && method === 'GET') return json({ key: env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY ? env.VAPID_PUBLIC_KEY : null });
+  if (pathname === '/api/push/subscribe' && method === 'POST') {
+    const b = await readJson(request);
+    const endpoint = str(b.endpoint, 'endereço', { min: 10, max: 600 });
+    if (!/^https:\/\//.test(endpoint)) throw new HttpError(400, 'Endereço de push inválido.');
+    const p256dh = str(b.keys && b.keys.p256dh, 'chave', { min: 10, max: 200 });
+    const auth = str(b.keys && b.keys.auth, 'chave', { min: 10, max: 100 });
+    await env.DB.prepare(
+      `INSERT INTO push_subs (user_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`,
+    ).bind(user.id, endpoint, p256dh, auth).run();
+    return json({ ok: true });
+  }
+  if (pathname === '/api/push/unsubscribe' && method === 'POST') {
+    const b = await readJson(request);
+    await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?').bind(String(b.endpoint || ''), user.id).run();
+    return json({ ok: true });
+  }
+  if (pathname === '/api/push/test' && method === 'POST') {
+    const { results: subs } = await env.DB.prepare('SELECT id, endpoint, p256dh, auth FROM push_subs WHERE user_id = ?').bind(user.id).all();
+    if (!subs.length) throw new HttpError(400, 'Este aparelho ainda não está inscrito.');
+    let ok = 0;
+    for (const s of subs) {
+      const r = await sendToSub(env, s, { title: '✅ Avisos ligados', body: 'Você vai receber os avisos de vencimento por aqui.', url: '/' });
+      if (r === 'ok') ok += 1;
+      if (r === 'gone') await env.DB.prepare('DELETE FROM push_subs WHERE id = ?').bind(s.id).run();
+    }
+    if (!ok) throw new HttpError(502, 'Não consegui enviar o aviso de teste.');
+    return json({ sent: ok });
+  }
+  if (pathname === '/api/push/status' && method === 'GET') {
+    const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ?').bind(user.id).first();
+    return json({ devices: row.n });
+  }
+
   if (pathname === '/api/logout' && method === 'POST') {
     const token = parseCookies(request.headers.get('Cookie'))[cookieName(url)];
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256Hex(token)).run();
@@ -601,5 +638,9 @@ export default {
       console.error('Erro interno:', err && err.stack ? err.stack : err);
       return json({ error: 'Erro interno. Tente novamente.' }, 500);
     }
+  },
+  // Cron diário (ver wrangler.jsonc): avisos de vencimento no celular.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(sendDailyPush(env).catch((e) => console.error('Erro no push diário:', e && e.stack ? e.stack : e)));
   },
 };

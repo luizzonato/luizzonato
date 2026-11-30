@@ -361,6 +361,17 @@ export function dueAlerts(list) {
   return { level, items };
 }
 
+// Resumo em texto, só com contagens (sem nomes nem valores): "1 atrasada · 2 vencem em breve".
+export function alertSummary(items) {
+  const count = (st) => items.filter((d) => d.status.state === st).length;
+  const late = count('overdue');
+  const soon = count('today') + count('soon');
+  const parts = [];
+  if (late) parts.push(`${late} atrasada${late > 1 ? 's' : ''}`);
+  if (soon) parts.push(`${soon} vence${soon > 1 ? 'm' : ''} em breve`);
+  return parts.join(' · ');
+}
+
 // Calendário do mês: por dia do vencimento, quanto vence (cents), quanto ainda está em aberto e quais contas.
 export function calendarDays(entries, payments, month, scope = null) {
   const payers = new Map();
