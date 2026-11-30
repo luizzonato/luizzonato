@@ -16,7 +16,7 @@ android {
         minSdk 23
         targetSdk 34
         versionCode versionNumber
-        versionName "1.0.${versionNumber}"
+        versionName (System.getenv('VERSION_NAME') ?: "1.0.${versionNumber}")
         manifestPlaceholders = [siteUrl: siteUrl, siteHost: siteHost]
     }
 

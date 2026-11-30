@@ -136,6 +136,7 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
         working-directory: edla-financas/android
         run: |
+          export VERSION_NAME=$(node -p "require('../package.json').version")
           cat > app/src/main/res/values/asset_statements.xml <<XML
           <?xml version="1.0" encoding="utf-8"?>
           <resources>

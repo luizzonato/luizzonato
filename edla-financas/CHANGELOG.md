@@ -1,0 +1,31 @@
+# Histórico de versões
+
+Formato `1.MENOR.CORREÇÃO`: o MENOR sobe a cada função nova e a CORREÇÃO sobe em consertos.
+A versão do app fica em `public/version.js` (e aparece na aba Sobre).
+
+## 1.5.2 — 30/11/2026
+- Versão passa a aparecer de verdade em Sobre e no APK; histórico neste arquivo.
+
+## 1.5.1 — 30/11/2026
+- Corrige a palavra "null" que aparecia no Resumo quando não havia aviso de vencimento.
+
+## 1.5.0 — 30/11/2026
+- Avisos no celular (push) às 8h, só com a contagem de contas; interruptor em Perfil.
+
+## 1.4.0 — 30/11/2026
+- Banner de avisos no Resumo (atrasadas, hoje e vencendo em até 3 dias).
+- Botão "Renda extra" no Resumo (renda de um mês só).
+
+## 1.3.0 — 30/11/2026
+- "Quem paga?": só eu, só ela ou dividir.
+- Categorias editáveis (criar, renomear, apagar).
+- Extrato comparativo em PDF.
+
+## 1.2.0 — 30/11/2026
+- Dia de vencimento nos lançamentos, próximos vencimentos, atrasadas e calendário.
+
+## 1.1.0 — 29/11/2026
+- Presença: bolinha verde/vermelha mostrando se a outra pessoa está com o app aberto.
+
+## 1.0.0 — 27/11/2026
+- Lançamento: login com Google, lançamentos, privado, divisão, pago/recebido, análises, visual GTA VI.

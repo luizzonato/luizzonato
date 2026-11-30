@@ -1,5 +1,6 @@
 import { googleConfigured, preloadGoogle, pendingRedirectToken, googleIdToken, googleSignOut } from '/google.js';
 import { buildExtrato, extratoFileName } from '/extrato.js';
+import { APP_VERSION } from '/version.js';
 import {
   KIND_LABEL, addMonths, currentMonth, monthLabel, summarize, monthsBetween, lastSeenText, dueStatus, dueText, upcomingDues, dueAlerts, alertSummary, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL,
 } from '/calc.js';
@@ -891,7 +892,7 @@ function renderSobre() {
         h('h2', { text: 'Couple Bank' }),
         h('p', { text: 'As finanças do casal, em sintonia: o que entra, o que sai e quanto sobra em cada mês.' }),
         h('div', { class: 'chips-row' },
-          h('span', { class: 'chip-info', text: 'Versão 1.0' }),
+          h('span', { class: 'chip-info', text: `Versão ${APP_VERSION}` }),
           h('span', { class: 'chip-info', text: 'Dados na nuvem' }),
           h('span', { class: 'chip-info', text: 'Entrada com Google' })))),
 
