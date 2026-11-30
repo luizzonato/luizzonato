@@ -251,6 +251,22 @@ async function handleApi(request, env, url) {
     }], 200, { 'Cache-Control': 'public, max-age=300' });
   }
 
+  // Login do Google pelo próprio endereço do app: o Safari bloqueia o login quando o Firebase fica em outro site.
+  // As páginas /__/auth/* e /__/firebase/* são repassadas ao Firebase Hosting do projeto (sem cookies nem dados do app).
+  if (pathname.startsWith('/__/auth/') || pathname.startsWith('/__/firebase/')) {
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') throw new HttpError(405, 'Método não permitido.');
+    const projectId = String(env.FIREBASE_PROJECT_ID || '');
+    if (!/^[a-z0-9-]{4,40}$/.test(projectId)) throw new HttpError(404, 'Não encontrado.');
+    const headers = new Headers();
+    for (const k of ['accept', 'accept-language', 'content-type', 'user-agent']) {
+      const v = request.headers.get(k);
+      if (v) headers.set(k, v);
+    }
+    return fetch(`https://${projectId}.firebaseapp.com${pathname}${url.search}`, {
+      method, headers, body: method === 'POST' ? request.body : undefined, redirect: 'manual',
+    });
+  }
+
   // Proteção CSRF: pedidos que alteram dados precisam vir do mesmo site.
   if (method !== 'GET' && method !== 'HEAD') {
     const origin = request.headers.get('Origin');

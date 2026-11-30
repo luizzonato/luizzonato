@@ -1,5 +1,5 @@
 // Service worker mínimo: abre o app mesmo sem rede (a "casca"). Dados financeiros nunca ficam em cache.
-const CACHE = 'edla-v38';
+const CACHE = 'edla-v39';
 const SHELL = ['/', '/styles.css', '/app.js', '/calc.js', '/version.js', '/google.js', '/firebase-config.js', '/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
