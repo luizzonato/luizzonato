@@ -382,7 +382,7 @@ function categoryCompareCard(scope) {
 function topCard(s) {
   const top = s.items.filter((i) => i.kind !== 'income' && i.share_cents > 0).sort((x, y) => y.share_cents - x.share_cents).slice(0, 5);
   const body = top.length
-    ? h('ol', { class: 'top' }, top.map((i) => h('li', {}, h('span', { text: i.description }), h('b', { text: formatBRL(i.share_cents) }),
+    ? h('ol', { class: 'top-list' }, top.map((i) => h('li', {}, h('span', { text: i.description }), h('b', { text: formatBRL(i.share_cents) }),
       h('small', { class: 'muted', text: s.committed > 0 ? `${Math.round((i.share_cents / s.committed) * 100)}% do mês` : '' }))))
     : h('p', { class: 'empty', text: 'Nenhum gasto neste mês.' });
   return h('div', { class: 'card desk desk-only' }, h('h3', { text: 'Maiores gastos do mês' }), body);

@@ -334,9 +334,10 @@ button { cursor: pointer; }
 .cmp-bars { display: grid; gap: 3px; margin-top: 4px; }
 .meter.thin { height: 5px; }
 .meter i.before, .dot.old { background: var(--muted); opacity: 0.55; }
-.top, .ending { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.top li { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; }
-.top li small { grid-column: 1 / -1; font-size: 0.72rem; }
+/* .top-list = lista de "Maiores gastos" (antes usava a classe .top do cabeçalho e herdava fundo, grade de 3 colunas e posição fixa) */
+.top, .top-list, .ending { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.top-list li { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; }
+.top-list li small { grid-column: 1 / -1; font-size: 0.72rem; }
 .ending li { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; }
 .ending li small { grid-column: 1 / -1; font-size: 0.72rem; }
 .ending b { color: var(--ok); }

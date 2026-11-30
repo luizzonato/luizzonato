@@ -3,6 +3,9 @@
 Formato `1.MENOR.CORREÇÃO`: o MENOR sobe a cada função nova e a CORREÇÃO sobe em consertos.
 A versão do app fica em `public/version.js` (e aparece na aba Sobre).
 
+## 1.5.4 — 30/11/2026
+- Corrige o quadro escuro e desalinhado em "Maiores gastos do mês" no desktop (conflito de nome de classe com o cabeçalho).
+
 ## 1.5.3 — 30/11/2026
 - Login do Google pelo próprio endereço do app (corrige o loop de login no Safari do iPhone).
 

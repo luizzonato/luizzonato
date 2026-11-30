@@ -1,6 +1,6 @@
 {
   "name": "edla-financas",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "private": true,
   "description": "Controle financeiro do casal - Cloudflare Workers + D1",
   "scripts": {
