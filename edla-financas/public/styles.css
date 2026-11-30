@@ -661,3 +661,21 @@ body[data-view='perfil'] .month-nav, body[data-view='sobre'] .month-nav { displa
 .sort-bar { grid-template-columns: auto auto; justify-content: start; gap: 4px; }
 .sort-bar button { padding: 8px 14px; }
 @media (min-width: 900px) { .cal-c { min-height: 78px; } }
+
+/* ---------- Quem paga / categorias ---------- */
+.split-box .payer-q { font-size: 0.85rem; color: var(--muted); padding-top: 8px; }
+.payer-seg { grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: 1fr; margin-bottom: 4px; }
+.cats { display: grid; gap: 8px; }
+.cat-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; min-height: 44px; padding: 4px 10px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); }
+.cat-row.editing { grid-template-columns: 1fr auto auto; }
+.cat-row .cat-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-row .icon-btn { width: 34px; height: 34px; }
+.cat-add { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+
+/* ---------- Extrato em PDF ---------- */
+.toolrow { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.toolrow .btn { min-height: 40px; padding: 8px 14px; }
+.checks { border: 1.5px solid var(--line); border-radius: 14px; padding: 6px 14px 10px; display: grid; gap: 2px; margin: 0; }
+.checks legend { color: var(--muted); font-weight: 700; font-size: 0.85rem; padding: 0 6px; }
+.extrato-btn { justify-self: start; }
+@media (min-width: 900px) { #view-analises > .extrato-btn { grid-column: 1 / -1; } }

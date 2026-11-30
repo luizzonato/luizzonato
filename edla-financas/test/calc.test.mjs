@@ -192,3 +192,15 @@ test('vencimentos: data por mês, estados, texto, próximos e calendário', () =
   assert.equal(cal.get(10).open, 0);
   assert.equal(cal.get(20).open, 20000);
 });
+
+test('só para a outra pessoa: quem lançou não paga nada, o outro paga tudo', () => {
+  const e = { kind: 'fixed', amount_cents: 20000, start_month: '2026-12', months: null, category: 'Empréstimo', method: '', owner_id: 1, split_pct: null, partner_only: 1 };
+  assert.equal(shareOf(e, 1), 0);
+  assert.equal(shareOf(e, 2), 20000);
+  assert.equal(sum2([e], '2026-12', { userId: 1 }).committed, 0);
+  assert.equal(sum2([e], '2026-12', { userId: 2 }).committed, 20000);
+  assert.equal(sum2([e], '2026-12').committed, 20000); // no Casal conta uma vez só
+  const r = { ...e, kind: 'income', category: 'Renda', amount_cents: 300000 };
+  assert.equal(sum2([r], '2026-12', { userId: 2 }).income, 300000); // renda lançada para ela é dela
+  assert.equal(sum2([r], '2026-12', { userId: 1 }).income, 0);
+});

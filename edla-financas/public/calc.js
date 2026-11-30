@@ -36,6 +36,7 @@ export function occurrence(entry, month) {
 // assim as duas partes sempre somam exatamente o valor total.
 export function shareOf(entry, userId) {
   const mine = entry.owner_id === userId;
+  if (entry.partner_only) return mine ? 0 : entry.amount_cents; // lançado só para a outra pessoa
   if (entry.kind === 'income') return mine ? entry.amount_cents : 0;
   if (entry.split_pct === null || entry.split_pct === undefined) return mine ? entry.amount_cents : 0;
   const ownerPart = Math.round((entry.amount_cents * entry.split_pct) / 100);
@@ -374,4 +375,38 @@ export function calendarDays(entries, payments, month, scope = null) {
     out.set(day, cur);
   }
   return out;
+}
+
+// ---------- Extrato comparativo ----------
+
+// Lista de meses de `from` a `to` (inclusive), no máximo 24.
+export function monthsBetween(from, to, max = 24) {
+  let a = from;
+  let b = to;
+  if (monthIndex(a) > monthIndex(b)) [a, b] = [b, a];
+  const out = [];
+  for (let m = a; monthIndex(m) <= monthIndex(b) && out.length < max; m = addMonths(m, 1)) out.push(m);
+  return out;
+}
+
+// Totais de vários meses juntos, na visão escolhida (scope null = tudo que está visível).
+export function periodSummary(entries, months, scope = null, payments = []) {
+  const t = { income: 0, committed: 0, paid: 0, received: 0, byCategory: new Map() };
+  for (const m of months) {
+    const s = summarize(entries, m, scope, payments);
+    t.income += s.income;
+    t.committed += s.committed;
+    t.paid += s.paid;
+    t.received += s.received;
+    for (const r of s.byCategory) t.byCategory.set(r.name, (t.byCategory.get(r.name) || 0) + r.cents);
+  }
+  return t;
+}
+
+// Categorias de dois períodos lado a lado, da maior para a menor.
+export function compareCategories(curMap, prevMap) {
+  const names = new Set([...curMap.keys(), ...prevMap.keys()]);
+  return [...names]
+    .map((name) => ({ name, cur: curMap.get(name) || 0, prev: prevMap.get(name) || 0 }))
+    .sort((a, b) => Math.max(b.cur, b.prev) - Math.max(a.cur, a.prev));
 }

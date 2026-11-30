@@ -1,6 +1,7 @@
 import { googleConfigured, preloadGoogle, pendingRedirectToken, googleIdToken, googleSignOut } from '/google.js';
+import { buildExtrato, extratoFileName } from '/extrato.js';
 import {
-  KIND_LABEL, addMonths, currentMonth, monthLabel, summarize, lastSeenText, dueStatus, dueText, upcomingDues, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL,
+  KIND_LABEL, addMonths, currentMonth, monthLabel, summarize, monthsBetween, lastSeenText, dueStatus, dueText, upcomingDues, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL,
 } from '/calc.js';
 
 // Segurança: todo texto vindo do usuário entra na tela via textContent (nunca innerHTML).
@@ -32,6 +33,8 @@ const state = {
   view: 'resumo',
   filterMethod: null,
   sortBy: 'value',
+  payer: 'me',
+  editingCat: null,
   simText: '',
   kind: 'expense',
   editingId: null,
@@ -143,7 +146,8 @@ async function startApp() {
 }
 
 async function reloadEntries() {
-  const { entries, partner, payments } = await api('/api/entries');
+  const { entries, partner, payments, categories } = await api('/api/entries');
+  if (categories) state.categories = categories;
   state.partner = partner;
   state.payments = payments || [];
   state.entries = entries;
@@ -436,7 +440,7 @@ function renderLancamentos() {
 
   root.replaceChildren(
     h('div', { class: 'card' }, h('h3', { text: state.filterMethod ? `Total em ${state.filterMethod}` : 'Total de gastos do mês' }), h('strong', { text: formatBRL(total) })),
-    sortBar,
+    h('div', { class: 'toolrow' }, sortBar, h('button', { class: 'btn', type: 'button', text: '📄 Extrato PDF', onclick: openExtrato })),
     methods.length > 1 && chips,
     list);
 }
@@ -447,7 +451,8 @@ function itemRow(i) {
   else if (i.kind === 'fixed' || i.kind === 'income') when = i.occ.of ? `mês ${i.occ.n}/${i.occ.of}` : 'todo mês';
   const splitTxt = i.split_pct !== null && i.split_pct !== undefined && i.kind !== 'income'
     ? `dividida ${i.split_pct}/${100 - i.split_pct} · sua parte ${formatBRL(shareOf(i, state.user.id))}` : '';
-  const parts = [i.kind === 'income' ? 'Renda' : i.method || i.category, when, i.created_by && `por ${i.created_by}`, splitTxt,
+  const forTxt = i.partner_only ? (i.owner_id === state.user.id ? `só ${state.partner ? firstName(state.partner.name) : 'o outro'}` : 'só sua') : '';
+  const parts = [i.kind === 'income' ? 'Renda' : i.method || i.category, when, i.created_by && `por ${i.created_by}`, splitTxt, forTxt,
     i.is_private ? '🔒 privado' : ''].filter(Boolean);
   const mine = shareOf(i, state.user.id) > 0;
   const done = i.paid_by.includes(state.user.id);
@@ -714,8 +719,82 @@ function fixedCard(scope) {
 function renderAnalises() {
   const scope = state.scope === 'me' ? { userId: state.user.id } : null;
   const s = summarize(state.entries, state.month, scope, state.payments);
-  $('#view-analises').replaceChildren(scopeBarEl(), paceCard(s, scope), fixedCard(scope), calendarCard(scope), timelineCard(scope), fairCard(), splitsCard());
+  $('#view-analises').replaceChildren(scopeBarEl(), h('button', { class: 'btn primary extrato-btn', type: 'button', text: '📄 Gerar extrato em PDF', onclick: openExtrato }), paceCard(s, scope), fixedCard(scope), calendarCard(scope), timelineCard(scope), fairCard(), splitsCard());
 }
+
+// ---------- Extrato em PDF ----------
+
+let jsPdfPromise = null;
+function loadJsPdf() {
+  if (window.jspdf) return Promise.resolve(window.jspdf.jsPDF);
+  if (!jsPdfPromise) {
+    jsPdfPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = '/vendor/jspdf.umd.min.js';
+      s.onload = () => resolve(window.jspdf.jsPDF);
+      s.onerror = () => { jsPdfPromise = null; reject(new Error('Não consegui carregar o gerador de PDF. Verifique a conexão.')); };
+      document.head.append(s);
+    });
+  }
+  return jsPdfPromise;
+}
+
+function openExtrato() {
+  const f = $('#extrato-form');
+  const cur = state.month;
+  f.from.value = cur;
+  f.to.value = cur;
+  f.compare.value = 'prev';
+  f.scope.value = state.scope;
+  f.sec_summary.checked = true;
+  f.sec_categories.checked = true;
+  f.sec_entries.checked = true;
+  $('#extrato-error').textContent = '';
+  const year = cur.slice(0, 4);
+  const presets = [
+    ['Este mês', cur, cur], ['Mês passado', addMonths(cur, -1), addMonths(cur, -1)], ['Últimos 3 meses', addMonths(cur, -2), cur],
+    ['Próximos 3 meses', cur, addMonths(cur, 2)], [`Ano ${year}`, `${year}-01`, `${year}-12`],
+  ];
+  $('#extrato-presets').replaceChildren(...presets.map(([label, a, b]) => h('button', {
+    type: 'button', class: 'chip', text: label, onclick: () => { f.from.value = a; f.to.value = b; },
+  })));
+  $('#extrato-dialog').showModal();
+}
+
+$('#extrato-close').addEventListener('click', () => $('#extrato-dialog').close());
+$('#extrato-dialog').addEventListener('click', (ev) => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); });
+$('#extrato-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const err = $('#extrato-error');
+  err.textContent = '';
+  const from = f.from.value;
+  const to = f.to.value;
+  if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) return void (err.textContent = 'Escolha o mês inicial e o final.');
+  if (!f.sec_summary.checked && !f.sec_categories.checked && !f.sec_entries.checked) return void (err.textContent = 'Escolha ao menos uma parte do extrato.');
+  const months = monthsBetween(from, to);
+  if (monthsBetween(from, to, 100).length > 24) return void (err.textContent = 'O período pode ter no máximo 24 meses.');
+  const btn = $('#extrato-go');
+  btn.disabled = true;
+  btn.textContent = 'Gerando…';
+  try {
+    const JsPDF = await loadJsPdf();
+    const doc = buildExtrato(JsPDF, {
+      entries: state.entries, payments: state.payments, user: { id: state.user.id, name: state.user.name }, partner: state.partner,
+      scope: f.scope.value, from: months[0], to: months[months.length - 1], compare: f.compare.value,
+      sections: { summary: f.sec_summary.checked, categories: f.sec_categories.checked, entries: f.sec_entries.checked },
+      appName: 'Couple Bank',
+    });
+    doc.save(extratoFileName(months[0], months[months.length - 1], 'Couple Bank'));
+    $('#extrato-dialog').close();
+    toast('Extrato gerado ✓');
+  } catch (e) {
+    err.textContent = e.message || 'Não foi possível gerar o PDF.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Gerar PDF';
+  }
+});
 
 // ---------- Sobre ----------
 
@@ -779,6 +858,63 @@ function renderSobre() {
 
 // ---------- Perfil ----------
 
+// ---------- Categorias (Perfil) ----------
+
+async function catAction(path, body) {
+  try {
+    const data = await api(path, { method: 'POST', body });
+    state.categories = data.categories;
+    await reloadEntries();
+    return data;
+  } catch (e) {
+    toast(e.message);
+    return null;
+  }
+}
+
+async function deleteCategory(name, count) {
+  const msg = count
+    ? `Apagar a categoria "${name}"? Os ${count} lançamento(s) dela vão para "Outros".`
+    : `Apagar a categoria "${name}"?`;
+  if (!confirm(msg)) return;
+  if (await catAction('/api/categories/delete', { name })) toast('Categoria apagada');
+}
+
+function categoriesCard() {
+  const counts = new Map();
+  for (const e of state.entries) counts.set(e.category, (counts.get(e.category) || 0) + 1);
+  const rows = state.categories.map((c) => {
+    if (state.editingCat === c) {
+      const input = h('input', { class: 'input', value: c, maxlength: '30', 'aria-label': 'Novo nome da categoria' });
+      const stop = () => { state.editingCat = null; render(); };
+      const save = async () => { if (await catAction('/api/categories/rename', { from: c, to: input.value })) { state.editingCat = null; toast('Categoria renomeada'); render(); } };
+      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') save(); if (ev.key === 'Escape') stop(); });
+      setTimeout(() => input.focus(), 0);
+      return h('div', { class: 'cat-row editing' }, input,
+        h('button', { class: 'icon-btn', type: 'button', text: '✓', 'aria-label': 'Salvar', onclick: save }),
+        h('button', { class: 'icon-btn', type: 'button', text: '✕', 'aria-label': 'Cancelar', onclick: stop }));
+    }
+    const n = counts.get(c) || 0;
+    return h('div', { class: 'cat-row' },
+      h('span', { class: 'cat-name', text: c }),
+      h('small', { class: 'muted', text: c === 'Outros' ? 'padrão' : `${n} lançamento${n === 1 ? '' : 's'}` }),
+      c === 'Outros' ? null : h('button', { class: 'icon-btn', type: 'button', text: '✏️', 'aria-label': `Renomear ${c}`, onclick: () => { state.editingCat = c; render(); } }),
+      c === 'Outros' ? null : h('button', { class: 'icon-btn', type: 'button', text: '🗑', 'aria-label': `Apagar ${c}`, onclick: () => deleteCategory(c, n) }));
+  });
+  const addInput = h('input', { class: 'input', maxlength: '30', placeholder: 'Nova categoria (ex.: Pets)', 'aria-label': 'Nova categoria' });
+  const add = async () => {
+    const v = addInput.value.trim();
+    if (!v) return;
+    if (await catAction('/api/categories', { name: v })) toast('Categoria criada');
+  };
+  addInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } });
+  return h('div', { class: 'card' },
+    h('h3', { text: 'Categorias' }),
+    h('div', { class: 'cats' }, rows),
+    h('div', { class: 'cat-add' }, addInput, h('button', { class: 'btn primary', type: 'button', text: 'Adicionar', onclick: add })),
+    h('p', { class: 'hint', text: 'Você e o outro compartilham as mesmas categorias. Ao apagar uma, os lançamentos dela vão para "Outros". "Renda" é reservada às rendas.' }));
+}
+
 function renderPerfil() {
   const root = $('#view-perfil');
   const fileInput = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true });
@@ -823,6 +959,7 @@ function renderPerfil() {
       h('p', {}, 'Avisar quando os gastos passarem de ', sliderLabel, ' da renda.'),
       slider,
       h('p', { class: 'hint', text: 'Dica: quem quer sobrar para guardar costuma usar entre 60% e 70%.' })),
+    categoriesCard(),
     h('div', { class: 'card' },
       h('h3', { text: 'Presença' }),
       h('label', { class: 'check' },
@@ -881,11 +1018,41 @@ function fillFormStatics() {
     type: 'button', role: 'radio', 'data-kind': k, 'aria-checked': 'false', text: label,
     onclick: () => setKind(k),
   })));
-  const sel = $('#entry-form [name=category]');
-  sel.replaceChildren(...state.categories.filter((c) => c !== 'Renda').map((c) => h('option', { value: c, text: c })));
+  fillCategorySelect();
   const methods = new Set(['Nubank', 'Pix', 'Débito', 'Dinheiro']);
   for (const e of state.entries) if (e.method) methods.add(e.method);
   $('#methods').replaceChildren(...[...methods].map((m) => h('option', { value: m })));
+}
+
+// ---------- Categorias e "quem paga" no formulário ----------
+
+function fillCategorySelect(selected) {
+  const sel = $('#entry-form [name=category]');
+  sel.replaceChildren(
+    ...state.categories.filter((c) => c !== 'Renda').map((c) => h('option', { value: c, text: c })),
+    h('option', { value: '__new__', text: '➕ Nova categoria…' }),
+  );
+  if (selected) sel.value = selected;
+}
+
+const firstName = (n) => String(n || '').trim().split(' ')[0];
+
+function renderPayerSeg() {
+  const income = state.kind === 'income';
+  const other = state.partner ? firstName(state.partner.name) : 'o outro';
+  const opts = [['me', 'Só eu'], ['partner', `Só ${other}`]];
+  if (!income) opts.push(['both', 'Dividir']);
+  $('#payer-q').textContent = income ? 'Quem recebe?' : 'Quem paga?';
+  $('#payer-seg').replaceChildren(...opts.map(([k, label]) => h('button', {
+    type: 'button', role: 'radio', 'aria-checked': String(state.payer === k), text: label, onclick: () => setPayer(k),
+  })));
+}
+
+function setPayer(p) {
+  state.payer = p;
+  $('#entry-form').split_on.checked = p === 'both';
+  renderPayerSeg();
+  updateSplitUI();
 }
 
 function splitPartnerName() { return state.partner ? state.partner.name : 'o outro'; }
@@ -894,8 +1061,9 @@ function updateSplitUI() {
   const f = $('#entry-form');
   const priv = f.is_private.checked;
   const income = state.kind === 'income';
-  $('#f-split').hidden = income || priv;
-  const on = f.split_on.checked && !income && !priv;
+  $('#f-split').hidden = priv;
+  const on = state.payer === 'both' && !income && !priv;
+  $('#f-newcat').hidden = !(f.category.value === '__new__' && !income);
   $('#split-detail').hidden = !on;
   const pct = Number(f.split_pct.value);
   const ok = Number.isInteger(pct) && pct >= 1 && pct <= 99;
@@ -923,6 +1091,8 @@ function setKind(kind) {
   $('#due-label').textContent = kind === 'income' ? 'Recebo no dia' : 'Vence no dia';
   $('#f-method').hidden = !cfg.method;
   $('#f-category').hidden = kind === 'income';
+  if (kind === 'income' && state.payer === 'both') state.payer = 'me';
+  renderPayerSeg();
   updateTotalHint();
   updateSplitUI();
 }
@@ -967,6 +1137,16 @@ function openEntry(entry) {
     f.due_day.value = entry.due_day ? String(entry.due_day) : '';
     f.months.value = entry.kind === 'expense' || entry.months === null ? '' : String(entry.months);
   }
+  // "Quem paga?": relativo a quem está editando (os dados guardam a visão de quem lançou)
+  const creatorEdit = !entry || entry.owner_id === state.user.id;
+  let payer = 'me';
+  if (entry) {
+    if (entry.partner_only) payer = creatorEdit ? 'partner' : 'me';
+    else if (entry.split_pct) payer = 'both';
+    else payer = creatorEdit ? 'me' : 'partner';
+  }
+  state.payer = payer;
+  f.split_on.checked = payer === 'both';
   setKind(entry ? entry.kind : 'expense');
   $('#entry-dialog').showModal();
 }
@@ -986,6 +1166,7 @@ $('#entry-form').addEventListener('submit', async (ev) => {
   if (!f.description.value.trim()) return void (err.textContent = 'Escreva uma descrição.');
   if (!amount || amount <= 0) return void (err.textContent = 'Informe um valor válido, como 52,90.');
   if (!/^\d{4}-\d{2}$/.test(f.start_month.value)) return void (err.textContent = 'Escolha o mês.');
+  if (kind !== 'income' && f.category.value === '__new__' && !f.new_category.value.trim()) return void (err.textContent = 'Escreva o nome da nova categoria.');
 
   let months = null;
   if (kind === 'expense') months = 1;
@@ -1006,12 +1187,13 @@ $('#entry-form').addEventListener('submit', async (ev) => {
     description: f.description.value.trim(),
     amount_cents: amount,
     method: cfg.method ? f.method.value.trim() : '',
-    category: kind === 'income' ? 'Renda' : f.category.value,
+    category: kind === 'income' ? 'Renda' : (f.category.value === '__new__' ? f.new_category.value.trim() : f.category.value),
     start_month: f.start_month.value,
     months,
     note: f.note.value.trim(),
     split_pct: null,
     due_day: null,
+    partner_only: false,
     is_private: state.user.owner && f.is_private.checked,
   };
   const dueRaw = f.due_day.value.trim();
@@ -1020,15 +1202,26 @@ $('#entry-form').addEventListener('submit', async (ev) => {
     if (!Number.isInteger(dd) || dd < 1 || dd > 31) return void (err.textContent = 'O dia de vencimento deve ser de 1 a 31.');
     body.due_day = dd;
   }
-  if (f.split_on.checked && kind !== 'income' && !body.is_private) {
-    const pct = Number(f.split_pct.value);
-    if (!Number.isInteger(pct) || pct < 1 || pct > 99) return void (err.textContent = 'A divisão deve ser entre 1% e 99%.');
-    body.split_pct = pct;
+  const creatorEdit = !state.editingEntry || state.editingEntry.owner_id === state.user.id;
+  if (!body.is_private) {
+    if (state.payer === 'both' && kind !== 'income') {
+      const pct = Number(f.split_pct.value);
+      if (!Number.isInteger(pct) || pct < 1 || pct > 99) return void (err.textContent = 'A divisão deve ser entre 1% e 99%.');
+      body.split_pct = pct;
+    } else if ((state.payer === 'partner' && creatorEdit) || (state.payer === 'me' && !creatorEdit)) {
+      body.partner_only = true; // só da outra pessoa: quem lança não paga nada
+    }
   }
 
   const save = $('#entry-save');
   save.disabled = true;
   try {
+    if (kind !== 'income' && f.category.value === '__new__') {
+      const created = await api('/api/categories', { method: 'POST', body: { name: body.category } });
+      state.categories = created.categories;
+      body.category = created.name;
+      fillCategorySelect(created.name);
+    }
     if (state.editingId) await api(`/api/entries/${state.editingId}`, { method: 'PUT', body });
     else await api('/api/entries', { method: 'POST', body });
     $('#entry-dialog').close();

@@ -2,10 +2,7 @@
 // Os arquivos estáticos (HTML/CSS/JS) são servidos pelo binding "assets";
 // este Worker só atende /api/*.
 
-const CATEGORIES = [
-  'Mercado', 'Alimentação', 'Transporte', 'Casa', 'Saúde', 'Lazer',
-  'Compras', 'Empréstimo', 'Cartão', 'Contas', 'Renda', 'Outros',
-];
+// As categorias ficam na tabela `categories` (editáveis pelo app).
 const KINDS = ['expense', 'installment', 'fixed', 'income'];
 
 const PBKDF2_ITERATIONS = 100000; // máximo permitido pelo runtime do Workers
@@ -145,8 +142,7 @@ function validateEntry(body) {
     throw new HttpError(400, 'Valor inválido.');
   }
   const method = str(body.method ?? '', 'forma de pagamento', { max: 40 });
-  const category = body.category ?? 'Outros';
-  if (!CATEGORIES.includes(category)) throw new HttpError(400, 'Categoria inválida.');
+  const category = str(body.category ?? 'Outros', 'categoria', { min: 1, max: 30 });
   const start_month = validateMonth(body.start_month);
   const note = str(body.note ?? '', 'observação', { max: 200 });
 
@@ -160,11 +156,12 @@ function validateEntry(body) {
   }
   let split_pct = body.split_pct ?? null;
   if (split_pct !== null && (!Number.isInteger(split_pct) || split_pct < 1 || split_pct > 99)) throw new HttpError(400, 'Divisão inválida.');
-  const is_private = body.is_private === true || body.is_private === 1 ? 1 : 0;
-  if (kind === 'income' || is_private) split_pct = null; // renda e lançamento privado não se dividem
+  const partner_only = body.partner_only === true ? 1 : 0; // lançado só para a outra pessoa
+  const is_private = partner_only ? 0 : (body.is_private === true || body.is_private === 1 ? 1 : 0);
+  if (kind === 'income' || is_private || partner_only) split_pct = null; // renda, privado e "só do outro" não se dividem
   let due_day = body.due_day ?? null;
   if (due_day !== null && (!Number.isInteger(due_day) || due_day < 1 || due_day > 31)) throw new HttpError(400, 'Dia de vencimento inválido.');
-  return { kind, description, amount_cents: amount, method, category, start_month, months, note, split_pct, is_private, due_day };
+  return { kind, description, amount_cents: amount, method, category, start_month, months, note, split_pct, is_private, due_day, partner_only };
 }
 
 const AVATAR_MAGIC = {
@@ -172,6 +169,25 @@ const AVATAR_MAGIC = {
   png: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
   webp: (b) => b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45,
 };
+
+async function listCategories(env) {
+  const { results } = await env.DB.prepare("SELECT name FROM categories ORDER BY (name = 'Outros'), position, name").all();
+  return results.map((r) => r.name);
+}
+
+// Nome de categoria nova ou renomeada ("Renda" é reservada às rendas).
+function catName(raw) {
+  const name = str(raw, 'categoria', { min: 1, max: 30 });
+  if (name.toLowerCase() === 'renda') throw new HttpError(400, '"Renda" é um nome reservado.');
+  return name;
+}
+
+// A categoria do lançamento precisa existir (renda sempre usa "Renda").
+async function assertCategory(env, e) {
+  if (e.kind === 'income') { e.category = 'Renda'; return; }
+  const ok = await env.DB.prepare('SELECT 1 AS x FROM categories WHERE name = ?').bind(e.category).first();
+  if (!ok) throw new HttpError(400, 'Categoria inválida.');
+}
 
 function validateAvatar(value) {
   if (value === null) return null;
@@ -255,6 +271,47 @@ async function handleApi(request, env, url) {
   const user = await currentUser(request, env, url);
   if (!user) throw new HttpError(401, 'Faça login para continuar.');
 
+  // ---- categorias editáveis (as duas pessoas podem criar, renomear e apagar) ----
+  if (pathname === '/api/categories' && method === 'POST') {
+    const name = catName((await readJson(request)).name);
+    const pos = await env.DB.prepare('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM categories').first();
+    try {
+      await env.DB.prepare('INSERT INTO categories (name, position) VALUES (?, ?)').bind(name, pos.p).run();
+    } catch (err) {
+      if (String(err).includes('UNIQUE')) throw new HttpError(409, 'Essa categoria já existe.');
+      throw err;
+    }
+    return json({ name, categories: await listCategories(env) }, 201);
+  }
+  if (pathname === '/api/categories/rename' && method === 'POST') {
+    const body = await readJson(request);
+    const from = str(body.from, 'categoria', { min: 1, max: 30 });
+    const to = catName(body.to);
+    if (from === 'Outros') throw new HttpError(400, 'A categoria "Outros" é padrão e não pode ser renomeada.');
+    const cur = await env.DB.prepare('SELECT name FROM categories WHERE name = ?').bind(from).first();
+    if (!cur) throw new HttpError(404, 'Categoria não encontrada.');
+    const dup = await env.DB.prepare('SELECT name FROM categories WHERE name = ? AND name != ?').bind(to, from).first();
+    if (dup) throw new HttpError(409, 'Já existe uma categoria com esse nome.');
+    await env.DB.batch([
+      env.DB.prepare('UPDATE categories SET name = ? WHERE name = ?').bind(to, from),
+      env.DB.prepare('UPDATE entries SET category = ? WHERE category = ?').bind(to, cur.name),
+    ]);
+    return json({ categories: await listCategories(env) });
+  }
+  if (pathname === '/api/categories/delete' && method === 'POST') {
+    const body = await readJson(request);
+    const name = str(body.name, 'categoria', { min: 1, max: 30 });
+    if (name === 'Outros') throw new HttpError(400, 'A categoria "Outros" é padrão e não pode ser apagada.');
+    const cur = await env.DB.prepare('SELECT name FROM categories WHERE name = ?').bind(name).first();
+    if (!cur) throw new HttpError(404, 'Categoria não encontrada.');
+    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM entries WHERE category = ?').bind(cur.name).first();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE entries SET category = 'Outros' WHERE category = ?").bind(cur.name),
+      env.DB.prepare('DELETE FROM categories WHERE name = ?').bind(cur.name),
+    ]);
+    return json({ moved: n, categories: await listCategories(env) });
+  }
+
   // ---- presença: "estou aqui" a cada ~30 s e o estado do outro (só se os dois deixarem aparecer) ----
   if (pathname === '/api/presence' && method === 'POST') {
     const body = await readJson(request);
@@ -325,7 +382,7 @@ async function handleApi(request, env, url) {
     if (method === 'GET') {
       const { results } = await env.DB.prepare(
         `SELECT e.id, e.kind, e.description, e.amount_cents, e.method, e.category,
-                e.start_month, e.months, e.note, e.created_at, e.is_private, e.split_pct, e.due_day,
+                e.start_month, e.months, e.note, e.created_at, e.is_private, e.split_pct, e.due_day, e.partner_only,
                 e.created_by AS owner_id, u.name AS created_by
          FROM entries e LEFT JOIN users u ON u.id = e.created_by
          WHERE (e.is_private = 0 OR ? = 1)
@@ -336,15 +393,16 @@ async function handleApi(request, env, url) {
         `SELECT p.entry_id, p.month, p.user_id FROM payments p JOIN entries e ON e.id = p.entry_id
          WHERE (e.is_private = 0 OR ? = 1)`,
       ).bind(owner ? 1 : 0).all();
-      return json({ entries: results, categories: CATEGORIES, partner: partner || null, payments: pays.results });
+      return json({ entries: results, categories: await listCategories(env), partner: partner || null, payments: pays.results });
     }
     if (method === 'POST') {
       const e = validateEntry(await readJson(request));
+      await assertCategory(env, e);
       if (!owner) { e.is_private = 0; }
       const res = await env.DB.prepare(
-        `INSERT INTO entries (kind, description, amount_cents, method, category, start_month, months, note, created_by, is_private, split_pct, due_day)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, user.id, e.is_private, e.split_pct, e.due_day).run();
+        `INSERT INTO entries (kind, description, amount_cents, method, category, start_month, months, note, created_by, is_private, split_pct, due_day, partner_only)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, user.id, e.is_private, e.split_pct, e.due_day, e.partner_only).run();
       return json({ ok: true, id: res.meta.last_row_id }, 201);
     }
   }
@@ -370,13 +428,14 @@ async function handleApi(request, env, url) {
     const id = Number(m[1]);
     if (method === 'PUT') {
       const e = validateEntry(await readJson(request));
+      await assertCategory(env, e);
       const owner = isOwner(env, user) ? 1 : 0;
       // Quem não é o dono nunca altera a privacidade nem mexe em lançamento privado.
       const res = await env.DB.prepare(
         `UPDATE entries SET kind=?, description=?, amount_cents=?, method=?, category=?, start_month=?, months=?, note=?,
-                split_pct=?, due_day=?, is_private = CASE WHEN ? = 1 THEN ? ELSE is_private END
+                split_pct=?, due_day=?, partner_only=?, is_private = CASE WHEN ? = 1 THEN ? ELSE is_private END
          WHERE id = ? AND (is_private = 0 OR ? = 1)`,
-      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, e.split_pct, e.due_day, owner, e.is_private, id, owner).run();
+      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, e.split_pct, e.due_day, e.partner_only, owner, e.is_private, id, owner).run();
       if (!res.meta.changes) throw new HttpError(404, 'Lançamento não encontrado.');
       return json({ ok: true });
     }

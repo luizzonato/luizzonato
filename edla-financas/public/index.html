@@ -125,12 +125,17 @@
       <label class="field" id="f-category">Categoria
         <select name="category"></select>
       </label>
+      <label class="field" id="f-newcat" hidden>Nome da nova categoria
+        <input name="new_category" maxlength="30" autocomplete="off" placeholder="Ex.: Pets">
+      </label>
       <label class="field">Observação (opcional)
         <input name="note" maxlength="200" autocomplete="off">
       </label>
 
       <div id="f-split" class="split-box">
-        <label class="check"><input type="checkbox" name="split_on"> <span id="split-title">Conta dividida</span></label>
+        <b id="payer-q" class="payer-q">Quem paga?</b>
+        <div class="seg payer-seg" id="payer-seg" role="radiogroup" aria-label="Quem paga"></div>
+        <label class="check" hidden><input type="checkbox" name="split_on"> <span id="split-title">Conta dividida</span></label>
         <div id="split-detail" hidden>
           <label class="field"><span id="split-label">Minha parte (%)</span>
             <input name="split_pct" inputmode="numeric" maxlength="2" value="50" autocomplete="off">
@@ -144,6 +149,40 @@
       <div class="sheet-actions">
         <button type="button" class="btn danger" id="entry-delete" hidden>Excluir</button>
         <button type="submit" class="btn primary" id="entry-save">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Extrato comparativo em PDF -->
+  <dialog id="extrato-dialog" class="sheet">
+    <form id="extrato-form" method="dialog" novalidate>
+      <div class="sheet-head">
+        <h2>Gerar extrato em PDF</h2>
+        <button type="button" class="icon-btn" id="extrato-close" aria-label="Fechar">✕</button>
+      </div>
+      <p class="hint">Escolha o período e o que incluir. O PDF é feito no seu aparelho e baixa na hora.</p>
+      <div id="extrato-presets" class="chips" aria-label="Períodos rápidos"></div>
+      <div class="row">
+        <label class="field">De <input type="month" name="from" required></label>
+        <label class="field">Até <input type="month" name="to" required></label>
+      </div>
+      <div class="row">
+        <label class="field">Visão
+          <select name="scope"><option value="me">Meu (só a minha parte)</option><option value="couple">Casal (valor total)</option></select>
+        </label>
+        <label class="field">Comparar com
+          <select name="compare"><option value="prev">Período anterior</option><option value="none">Não comparar</option></select>
+        </label>
+      </div>
+      <fieldset class="checks">
+        <legend>O que incluir</legend>
+        <label class="check"><input type="checkbox" name="sec_summary" checked> <span>Resumo e comparativo geral</span></label>
+        <label class="check"><input type="checkbox" name="sec_categories" checked> <span>Gastos por categoria</span></label>
+        <label class="check"><input type="checkbox" name="sec_entries" checked> <span>Lançamentos mês a mês (vencimento e situação)</span></label>
+      </fieldset>
+      <p id="extrato-error" class="error" role="alert"></p>
+      <div class="sheet-actions">
+        <button type="submit" class="btn primary" id="extrato-go">Gerar PDF</button>
       </div>
     </form>
   </dialog>
