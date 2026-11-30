@@ -1,6 +1,6 @@
 import { googleConfigured, preloadGoogle, pendingRedirectToken, googleIdToken, googleSignOut } from '/google.js';
 import {
-  KIND_LABEL, addMonths, currentMonth, monthLabel, summarize, lastSeenText, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL,
+  KIND_LABEL, addMonths, currentMonth, monthLabel, summarize, lastSeenText, dueStatus, dueText, upcomingDues, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL,
 } from '/calc.js';
 
 // Segurança: todo texto vindo do usuário entra na tela via textContent (nunca innerHTML).
@@ -31,6 +31,7 @@ const state = {
   month: currentMonth(),
   view: 'resumo',
   filterMethod: null,
+  sortBy: 'value',
   simText: '',
   kind: 'expense',
   editingId: null,
@@ -138,6 +139,7 @@ async function startApp() {
   fillFormStatics();
   render();
   startPresence();
+  notifyDues();
 }
 
 async function reloadEntries() {
@@ -280,7 +282,7 @@ function renderResumo() {
     h('button', { type: 'button', class: state.scope === 'me' ? 'active' : '', text: 'Meu', onclick: () => { state.scope = 'me'; render(); } }),
     h('button', { type: 'button', class: state.scope === 'couple' ? 'active' : '', text: 'Casal', onclick: () => { state.scope = 'couple'; render(); } }));
 
-  root.replaceChildren(scopeBar, kpiCard(s, scope), hero, trendCard(scope),
+  root.replaceChildren(scopeBar, kpiCard(s, scope), hero, dueCard(), trendCard(scope),
     coupleCard(), categoryCompareCard(scope), topCard(s), endingCard(scope), sim,
     barsCard('Por cartão / forma de pagamento', s.byMethod, s.committed),
     barsCard('Por categoria', s.byCategory, s.committed, 'desk-hide'));
@@ -418,7 +420,13 @@ function renderLancamentos() {
 
   const items = s.items
     .filter((i) => !state.filterMethod || (i.kind !== 'income' && (i.method || 'Sem forma definida') === state.filterMethod))
-    .sort((a, b) => (a.kind === 'income') - (b.kind === 'income') || b.amount_cents - a.amount_cents);
+    .sort((a, b) => (a.kind === 'income') - (b.kind === 'income')
+      || (state.sortBy === 'due' ? (a.due_day || 99) - (b.due_day || 99) : 0)
+      || b.amount_cents - a.amount_cents);
+
+  const sortBar = h('div', { class: 'scope sort-bar', role: 'group', 'aria-label': 'Ordenar' },
+    h('button', { type: 'button', class: state.sortBy === 'value' ? 'active' : '', text: 'Por valor', onclick: () => { state.sortBy = 'value'; renderLancamentos(); } }),
+    h('button', { type: 'button', class: state.sortBy === 'due' ? 'active' : '', text: 'Por vencimento', onclick: () => { state.sortBy = 'due'; renderLancamentos(); } }));
 
   const total = items.filter((i) => i.kind !== 'income').reduce((t, i) => t + i.amount_cents, 0);
 
@@ -428,6 +436,7 @@ function renderLancamentos() {
 
   root.replaceChildren(
     h('div', { class: 'card' }, h('h3', { text: state.filterMethod ? `Total em ${state.filterMethod}` : 'Total de gastos do mês' }), h('strong', { text: formatBRL(total) })),
+    sortBar,
     methods.length > 1 && chips,
     list);
 }
@@ -449,9 +458,11 @@ function itemRow(i) {
     text: done ? '✓' : '',
     onclick: () => togglePaid(i, !done),
   });
+  const ds = dueStatus(i, state.month, done, new Date());
+  const dueLine = ds.state !== 'none' && h('small', { class: `due ${ds.state}`, text: dueText(ds, i.kind === 'income') });
   const main = h('button', { type: 'button', class: 'item', onclick: () => openEntry(i) },
     h('span', { class: `badge${i.kind === 'income' ? ' income' : ''}`, 'aria-hidden': 'true', text: KIND_ICON[i.kind] }),
-    h('span', { class: 't' }, h('b', { text: i.description }), h('small', { text: parts.join(' · ') })),
+    h('span', { class: 't' }, h('b', { text: i.description }), h('small', { text: parts.join(' · ') }), dueLine),
     h('span', { class: `v${i.kind === 'income' ? ' income' : ''}`, text: `${i.kind === 'income' ? '+' : ''}${formatBRL(i.amount_cents)}` }));
   return h('div', { class: `item-row${done ? ' paid' : ''}` }, check || h('span', { class: 'check-spacer' }), main);
 }
@@ -496,6 +507,62 @@ async function togglePaid(entry, paid) {
     render();
     toast(e.message);
   }
+}
+
+// ---------- Vencimentos ----------
+
+function dueCard() {
+  const list = upcomingDues(state.entries, state.payments, state.user.id, new Date());
+  const hasAny = state.entries.some((e) => e.due_day);
+  const overdue = list.filter((d) => d.status.state === 'overdue').length;
+  const body = list.length
+    ? h('ul', { class: 'dues' }, list.slice(0, 6).map((d) => h('li', { class: `due-row ${d.status.state}`, role: 'button', tabindex: '0', onclick: () => openEntry(d.entry) },
+      h('span', { class: 'dd', text: String(d.status.due.getDate()).padStart(2, '0') }),
+      h('span', { class: 't' }, h('b', { text: d.entry.description }), h('small', { class: `due ${d.status.state}`, text: dueText(d.status) }),
+      ),
+      h('b', { text: formatBRL(d.share) }))))
+    : h('p', { class: 'empty', text: hasAny ? 'Nada vencendo nos próximos 14 dias. 🎉' : 'Informe o dia de vencimento nos lançamentos para eles aparecerem aqui.' });
+  return h('div', { class: 'card due-card' },
+    h('h3', { text: 'Seus próximos vencimentos' }),
+    overdue > 0 && h('div', { class: 'insight danger' }, h('b', { text: `${overdue} atrasada${overdue > 1 ? 's' : ''}` }), 'Marque como paga quando quitar.'),
+    body);
+}
+
+// Aviso ao abrir o app: o que está atrasado e o que vence hoje.
+function notifyDues() {
+  const list = upcomingDues(state.entries, state.payments, state.user.id, new Date());
+  const late = list.filter((d) => d.status.state === 'overdue').length;
+  const today = list.filter((d) => d.status.state === 'today').length;
+  const parts = [];
+  if (late) parts.push(`${late} atrasada${late > 1 ? 's' : ''}`);
+  if (today) parts.push(`${today} vence${today > 1 ? 'm' : ''} hoje`);
+  if (parts.length) toast(`⏰ ${parts.join(' e ')}`);
+}
+
+function calendarCard(scope) {
+  const days = calendarDays(state.entries, state.payments, state.month, scope);
+  const y = Number(state.month.slice(0, 4));
+  const m = Number(state.month.slice(5, 7)) - 1;
+  const first = new Date(y, m, 1).getDay(); // 0 = domingo
+  const total = new Date(y, m + 1, 0).getDate();
+  const now = new Date();
+  const isCurrent = state.month === currentMonth(now);
+  const past = state.month < currentMonth(now);
+  const cells = [];
+  for (let i = 0; i < first; i += 1) cells.push(h('span', { class: 'cal-c empty' }));
+  for (let d = 1; d <= total; d += 1) {
+    const info = days.get(d);
+    const cls = ['cal-c'];
+    if (isCurrent && d === now.getDate()) cls.push('today');
+    if (info) cls.push(info.open <= 0 ? 'done' : (past || (isCurrent && d < now.getDate()) ? 'late' : 'due'));
+    cells.push(h('span', { class: cls.join(' '), title: info ? info.items.map((x) => `${x.description}: ${formatBRL(x.cents)}`).join('\n') : null },
+      h('b', { text: String(d) }), info && h('small', { text: formatBRL(info.cents) })));
+  }
+  return h('div', { class: 'card wide' },
+    h('h3', { text: `Calendário de vencimentos · ${monthLabel(state.month)}` }),
+    h('div', { class: 'cal' }, ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((x) => h('span', { class: 'cal-h', text: x })), cells),
+    h('p', { class: 'legend' }, h('span', { class: 'dot exp' }), 'A vencer', h('span', { class: 'dot late' }), 'Atrasado', h('span', { class: 'dot inc' }), 'Pago',
+      h('span', { class: 'muted', text: '· só aparecem lançamentos com dia de vencimento' })));
 }
 
 // ---------- Análises ----------
@@ -647,7 +714,7 @@ function fixedCard(scope) {
 function renderAnalises() {
   const scope = state.scope === 'me' ? { userId: state.user.id } : null;
   const s = summarize(state.entries, state.month, scope, state.payments);
-  $('#view-analises').replaceChildren(scopeBarEl(), paceCard(s, scope), fixedCard(scope), timelineCard(scope), fairCard(), splitsCard());
+  $('#view-analises').replaceChildren(scopeBarEl(), paceCard(s, scope), fixedCard(scope), calendarCard(scope), timelineCard(scope), fairCard(), splitsCard());
 }
 
 // ---------- Sobre ----------
@@ -853,6 +920,7 @@ function setKind(kind) {
     $('#months-label').textContent = cfg.monthsLabel;
     $('#entry-form [name=months]').placeholder = cfg.monthsHint || 'Ex.: 10';
   }
+  $('#due-label').textContent = kind === 'income' ? 'Recebo no dia' : 'Vence no dia';
   $('#f-method').hidden = !cfg.method;
   $('#f-category').hidden = kind === 'income';
   updateTotalHint();
@@ -896,6 +964,7 @@ function openEntry(entry) {
     f.method.value = entry.method;
     f.category.value = entry.category;
     f.note.value = entry.note;
+    f.due_day.value = entry.due_day ? String(entry.due_day) : '';
     f.months.value = entry.kind === 'expense' || entry.months === null ? '' : String(entry.months);
   }
   setKind(entry ? entry.kind : 'expense');
@@ -942,8 +1011,15 @@ $('#entry-form').addEventListener('submit', async (ev) => {
     months,
     note: f.note.value.trim(),
     split_pct: null,
+    due_day: null,
     is_private: state.user.owner && f.is_private.checked,
   };
+  const dueRaw = f.due_day.value.trim();
+  if (dueRaw) {
+    const dd = Number(dueRaw);
+    if (!Number.isInteger(dd) || dd < 1 || dd > 31) return void (err.textContent = 'O dia de vencimento deve ser de 1 a 31.');
+    body.due_day = dd;
+  }
   if (f.split_on.checked && kind !== 'income' && !body.is_private) {
     const pct = Number(f.split_pct.value);
     if (!Number.isInteger(pct) || pct < 1 || pct > 99) return void (err.textContent = 'A divisão deve ser entre 1% e 99%.');

@@ -162,7 +162,9 @@ function validateEntry(body) {
   if (split_pct !== null && (!Number.isInteger(split_pct) || split_pct < 1 || split_pct > 99)) throw new HttpError(400, 'Divisão inválida.');
   const is_private = body.is_private === true || body.is_private === 1 ? 1 : 0;
   if (kind === 'income' || is_private) split_pct = null; // renda e lançamento privado não se dividem
-  return { kind, description, amount_cents: amount, method, category, start_month, months, note, split_pct, is_private };
+  let due_day = body.due_day ?? null;
+  if (due_day !== null && (!Number.isInteger(due_day) || due_day < 1 || due_day > 31)) throw new HttpError(400, 'Dia de vencimento inválido.');
+  return { kind, description, amount_cents: amount, method, category, start_month, months, note, split_pct, is_private, due_day };
 }
 
 const AVATAR_MAGIC = {
@@ -323,7 +325,7 @@ async function handleApi(request, env, url) {
     if (method === 'GET') {
       const { results } = await env.DB.prepare(
         `SELECT e.id, e.kind, e.description, e.amount_cents, e.method, e.category,
-                e.start_month, e.months, e.note, e.created_at, e.is_private, e.split_pct,
+                e.start_month, e.months, e.note, e.created_at, e.is_private, e.split_pct, e.due_day,
                 e.created_by AS owner_id, u.name AS created_by
          FROM entries e LEFT JOIN users u ON u.id = e.created_by
          WHERE (e.is_private = 0 OR ? = 1)
@@ -340,9 +342,9 @@ async function handleApi(request, env, url) {
       const e = validateEntry(await readJson(request));
       if (!owner) { e.is_private = 0; }
       const res = await env.DB.prepare(
-        `INSERT INTO entries (kind, description, amount_cents, method, category, start_month, months, note, created_by, is_private, split_pct)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, user.id, e.is_private, e.split_pct).run();
+        `INSERT INTO entries (kind, description, amount_cents, method, category, start_month, months, note, created_by, is_private, split_pct, due_day)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, user.id, e.is_private, e.split_pct, e.due_day).run();
       return json({ ok: true, id: res.meta.last_row_id }, 201);
     }
   }
@@ -372,9 +374,9 @@ async function handleApi(request, env, url) {
       // Quem não é o dono nunca altera a privacidade nem mexe em lançamento privado.
       const res = await env.DB.prepare(
         `UPDATE entries SET kind=?, description=?, amount_cents=?, method=?, category=?, start_month=?, months=?, note=?,
-                split_pct=?, is_private = CASE WHEN ? = 1 THEN ? ELSE is_private END
+                split_pct=?, due_day=?, is_private = CASE WHEN ? = 1 THEN ? ELSE is_private END
          WHERE id = ? AND (is_private = 0 OR ? = 1)`,
-      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, e.split_pct, owner, e.is_private, id, owner).run();
+      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, e.split_pct, e.due_day, owner, e.is_private, id, owner).run();
       if (!res.meta.changes) throw new HttpError(404, 'Lançamento não encontrado.');
       return json({ ok: true });
     }

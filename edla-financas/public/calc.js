@@ -294,3 +294,84 @@ export function lastSeenText(lastSeenSec, online, nowSec = Date.now() / 1000) {
   const dt = new Date(lastSeenSec * 1000);
   return `visto em ${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
 }
+
+// ---------- Vencimentos ----------
+
+export const DUE_SOON_DAYS = 3; // "vence em breve" = de hoje até 3 dias à frente
+
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+// Data de vencimento do lançamento no mês `month` (dia limitado ao último dia do mês). null = sem vencimento.
+export function dueDateOf(entry, month) {
+  if (!entry.due_day) return null;
+  const y = Number(month.slice(0, 4));
+  const m = Number(month.slice(5, 7)) - 1;
+  const last = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(entry.due_day, last));
+}
+
+// Estado do vencimento: none | paid | overdue | today | soon | open. days = dias até vencer (negativo = atraso).
+export function dueStatus(entry, month, paid, now = new Date()) {
+  const due = dueDateOf(entry, month);
+  if (!due) return { state: 'none', days: null, due: null };
+  const days = Math.round((startOfDay(due) - startOfDay(now)) / 86400000);
+  let state = 'open';
+  if (paid) state = 'paid';
+  else if (days < 0) state = 'overdue';
+  else if (days === 0) state = 'today';
+  else if (days <= DUE_SOON_DAYS) state = 'soon';
+  return { state, days, due };
+}
+
+export function dueText(st, income = false) {
+  if (!st || st.state === 'none') return '';
+  const d = String(st.due.getDate());
+  const n = Math.abs(st.days);
+  const dias = `${n} dia${n === 1 ? '' : 's'}`;
+  if (income) {
+    return { paid: `recebido · dia ${d}`, overdue: `era para o dia ${d}`, today: 'cai hoje', soon: `cai em ${dias}`, open: `cai dia ${d}` }[st.state];
+  }
+  return { paid: `pago · dia ${d}`, overdue: `atrasada há ${dias}`, today: 'vence hoje', soon: `vence em ${dias}`, open: `vence dia ${d}` }[st.state];
+}
+
+// Vencimentos de quem ainda não pagou: atrasados (mês anterior e atual) e os dos próximos `horizonDays` dias.
+export function upcomingDues(entries, payments, userId, now = new Date(), horizonDays = 14) {
+  const cur = currentMonth(now);
+  const out = [];
+  for (const m of [addMonths(cur, -1), cur, addMonths(cur, 1)]) {
+    for (const e of entries) {
+      if (e.kind === 'income' || !e.due_day || !occurrence(e, m)) continue;
+      const share = shareOf(e, userId);
+      if (share <= 0) continue;
+      if (payments.some((p) => p.entry_id === e.id && p.month === m && p.user_id === userId)) continue;
+      const status = dueStatus(e, m, false, now);
+      if (status.state === 'overdue' || status.days <= horizonDays) out.push({ entry: e, month: m, share, status });
+    }
+  }
+  return out.sort((a, b) => a.status.days - b.status.days);
+}
+
+// Calendário do mês: por dia do vencimento, quanto vence (cents), quanto ainda está em aberto e quais contas.
+export function calendarDays(entries, payments, month, scope = null) {
+  const payers = new Map();
+  for (const p of payments) {
+    if (p.month !== month) continue;
+    if (!payers.has(p.entry_id)) payers.set(p.entry_id, []);
+    payers.get(p.entry_id).push(p.user_id);
+  }
+  const out = new Map();
+  for (const e of entries) {
+    if (e.kind === 'income' || !e.due_day || !occurrence(e, month)) continue;
+    const cents = scope ? shareOf(e, scope.userId) : e.amount_cents;
+    if (cents === 0) continue;
+    const who = payers.get(e.id) || [];
+    const done = scope ? (who.includes(scope.userId) ? cents : 0) : who.reduce((t, uid) => t + shareOf(e, uid), 0);
+    const day = dueDateOf(e, month).getDate();
+    const cur = out.get(day) || { cents: 0, open: 0, items: [] };
+    cur.cents += cents;
+    cur.open += Math.max(0, cents - done);
+    cur.items.push({ description: e.description, cents });
+    out.set(day, cur);
+  }
+  return out;
+}

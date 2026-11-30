@@ -159,3 +159,36 @@ test('presença: texto do último acesso', () => {
   assert.equal(lastSeenText(agora - 7200, false, agora), 'visto há 2 h');
   assert.match(lastSeenText(agora - 3 * 86400, false, agora), /^visto em \d\d\/\d\d$/);
 });
+
+import { dueDateOf, dueStatus, dueText, upcomingDues, calendarDays } from '../public/calc.js';
+test('vencimentos: data por mês, estados, texto, próximos e calendário', () => {
+  const base = { method: '', note: '', category: 'Outros', split_pct: null, owner_id: 1, months: null };
+  // dia 31 em fevereiro vira dia 28
+  assert.equal(dueDateOf({ due_day: 31 }, '2027-02').getDate(), 28);
+  assert.equal(dueDateOf({ due_day: null }, '2027-02'), null);
+
+  const e = { ...base, id: 1, kind: 'fixed', description: 'Internet', amount_cents: 10000, start_month: '2026-10', due_day: 10 };
+  const hoje = new Date(2026, 10, 8); // 08/11/2026
+  assert.equal(dueStatus(e, '2026-11', false, hoje).state, 'soon');
+  assert.equal(dueStatus(e, '2026-11', false, new Date(2026, 10, 10)).state, 'today');
+  assert.equal(dueStatus(e, '2026-11', false, new Date(2026, 10, 12)).state, 'overdue');
+  assert.equal(dueStatus(e, '2026-11', true, new Date(2026, 10, 12)).state, 'paid');
+  assert.equal(dueStatus(e, '2026-11', false, new Date(2026, 10, 1)).state, 'open');
+  assert.equal(dueText(dueStatus(e, '2026-11', false, new Date(2026, 10, 12))), 'atrasada há 2 dias');
+  assert.equal(dueText(dueStatus(e, '2026-11', false, new Date(2026, 10, 10))), 'vence hoje');
+
+  // próximos: atrasada do mês passado aparece primeiro; paga some; renda não entra
+  const e2 = { ...base, id: 2, kind: 'fixed', description: 'Luz', amount_cents: 20000, start_month: '2026-09', due_day: 20 };
+  const r = { ...base, id: 3, kind: 'income', description: 'Salário', amount_cents: 500000, start_month: '2026-09', due_day: 5 };
+  const lista = upcomingDues([e, e2, r], [{ entry_id: 1, month: '2026-11', user_id: 1 }], 1, new Date(2026, 10, 15), 14);
+  assert.ok(lista.every((x) => x.entry.kind !== 'income'));
+  assert.equal(lista[0].status.state, 'overdue'); // Internet de outubro (dia 10, não paga)
+  assert.ok(!lista.some((x) => x.entry.id === 1 && x.month === '2026-11')); // paga em novembro
+  assert.ok(lista.some((x) => x.entry.id === 2 && x.month === '2026-11' && x.status.state === 'open'));
+
+  // calendário: soma por dia e marca o que está em aberto
+  const cal = calendarDays([e, e2], [{ entry_id: 1, month: '2026-11', user_id: 1 }], '2026-11', { userId: 1 });
+  assert.equal(cal.get(10).cents, 10000);
+  assert.equal(cal.get(10).open, 0);
+  assert.equal(cal.get(20).open, 20000);
+});

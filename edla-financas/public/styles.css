@@ -631,3 +631,33 @@ body[data-view='perfil'] .month-nav, body[data-view='sobre'] .month-nav { displa
 .presence.on .pdot { background: #3ee0a0; box-shadow: 0 0 10px #3ee0a0; animation: ppulse 2s ease-in-out infinite; }
 @keyframes ppulse { 50% { box-shadow: 0 0 2px #3ee0a0; } }
 @media (prefers-reduced-motion: reduce) { .presence.on .pdot { animation: none; } }
+
+/* ---------- Vencimentos ---------- */
+.item .t small.due { font-weight: 700; }
+.due.overdue { color: var(--danger) !important; }
+.due.today, .due.soon { color: var(--warn) !important; }
+.due.paid { color: var(--ok) !important; }
+.dues { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.due-row { display: grid; grid-template-columns: 38px 1fr auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); cursor: pointer; }
+.due-row.overdue { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
+.due-row.today, .due-row.soon { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.due-row .dd { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-weight: 900; background: var(--soft); }
+.due-row.overdue .dd { background: var(--danger-bg); color: var(--danger); }
+.due-row.today .dd, .due-row.soon .dd { background: var(--warn-bg); color: var(--warn); }
+.due-row .t { display: grid; min-width: 0; }
+.due-row .t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-row .t small { font-size: 0.78rem; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal-h { text-align: center; color: var(--muted); font-weight: 800; font-size: 0.75rem; padding-bottom: 2px; }
+.cal-c { min-height: 64px; border-radius: 12px; padding: 6px; display: grid; align-content: space-between; background: var(--bg); border: 1px solid var(--line); min-width: 0; }
+.cal-c.empty { background: none; border: 0; }
+.cal-c b { font-size: 0.85rem; }
+.cal-c small { font-size: 0.68rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-c.due { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.cal-c.late { background: var(--danger-bg); border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
+.cal-c.done { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.cal-c.today { outline: 2px solid var(--primary); }
+.dot.late { background: var(--danger); }
+.sort-bar { grid-template-columns: auto auto; justify-content: start; gap: 4px; }
+.sort-bar button { padding: 8px 14px; }
+@media (min-width: 900px) { .cal-c { min-height: 78px; } }
