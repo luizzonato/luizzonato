@@ -285,7 +285,7 @@ function renderResumo() {
     h('button', { type: 'button', class: state.scope === 'me' ? 'active' : '', text: 'Meu', onclick: () => { state.scope = 'me'; render(); } }),
     h('button', { type: 'button', class: state.scope === 'couple' ? 'active' : '', text: 'Casal', onclick: () => { state.scope = 'couple'; render(); } }));
 
-  root.replaceChildren(alertBanner(), scopeBar, kpiCard(s, scope),
+  root.replaceChildren(...[alertBanner()].filter(Boolean), scopeBar, kpiCard(s, scope),
     h('button', { class: 'btn extra-income-btn', type: 'button', text: '➕ Renda extra', onclick: openExtraIncome }), hero, dueCard(), trendCard(scope),
     coupleCard(), categoryCompareCard(scope), topCard(s), endingCard(scope), sim,
     barsCard('Por cartão / forma de pagamento', s.byMethod, s.committed),
