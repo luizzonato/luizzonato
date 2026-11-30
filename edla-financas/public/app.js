@@ -1,7 +1,7 @@
 import { googleConfigured, preloadGoogle, pendingRedirectToken, googleIdToken, googleSignOut } from '/google.js';
 import { buildExtrato, extratoFileName } from '/extrato.js';
 import {
-  KIND_LABEL, addMonths, currentMonth, monthLabel, summarize, monthsBetween, lastSeenText, dueStatus, dueText, upcomingDues, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL,
+  KIND_LABEL, addMonths, currentMonth, monthLabel, summarize, monthsBetween, lastSeenText, dueStatus, dueText, upcomingDues, dueAlerts, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL,
 } from '/calc.js';
 
 // Segurança: todo texto vindo do usuário entra na tela via textContent (nunca innerHTML).
@@ -142,7 +142,6 @@ async function startApp() {
   fillFormStatics();
   render();
   startPresence();
-  notifyDues();
 }
 
 async function reloadEntries() {
@@ -286,7 +285,8 @@ function renderResumo() {
     h('button', { type: 'button', class: state.scope === 'me' ? 'active' : '', text: 'Meu', onclick: () => { state.scope = 'me'; render(); } }),
     h('button', { type: 'button', class: state.scope === 'couple' ? 'active' : '', text: 'Casal', onclick: () => { state.scope = 'couple'; render(); } }));
 
-  root.replaceChildren(scopeBar, kpiCard(s, scope), hero, dueCard(), trendCard(scope),
+  root.replaceChildren(alertBanner(), scopeBar, kpiCard(s, scope),
+    h('button', { class: 'btn extra-income-btn', type: 'button', text: '➕ Renda extra', onclick: openExtraIncome }), hero, dueCard(), trendCard(scope),
     coupleCard(), categoryCompareCard(scope), topCard(s), endingCard(scope), sim,
     barsCard('Por cartão / forma de pagamento', s.byMethod, s.committed),
     barsCard('Por categoria', s.byCategory, s.committed, 'desk-hide'));
@@ -533,15 +533,34 @@ function dueCard() {
     body);
 }
 
-// Aviso ao abrir o app: o que está atrasado e o que vence hoje.
-function notifyDues() {
-  const list = upcomingDues(state.entries, state.payments, state.user.id, new Date());
-  const late = list.filter((d) => d.status.state === 'overdue').length;
-  const today = list.filter((d) => d.status.state === 'today').length;
+// Aviso ao abrir o app: banner fixo no Resumo (some ao dispensar, volta no dia seguinte ou se a lista mudar).
+const ALERT_KEY = 'cb-alert-dismissed';
+function alertSignature(alerts) {
+  return `${new Date().toDateString()}|${alerts.items.map((d) => `${d.entry.id}:${d.month}`).join(',')}`;
+}
+function alertDismissed(sig) { try { return localStorage.getItem(ALERT_KEY) === sig; } catch { return false; } }
+
+function alertBanner() {
+  const alerts = dueAlerts(upcomingDues(state.entries, state.payments, state.user.id, new Date()));
+  if (alerts.level === 'none') return null;
+  const sig = alertSignature(alerts);
+  if (alertDismissed(sig)) return null;
+  const count = (st) => alerts.items.filter((d) => d.status.state === st).length;
+  const late = count('overdue');
+  const now = count('today') + count('soon');
   const parts = [];
   if (late) parts.push(`${late} atrasada${late > 1 ? 's' : ''}`);
-  if (today) parts.push(`${today} vence${today > 1 ? 'm' : ''} hoje`);
-  if (parts.length) toast(`⏰ ${parts.join(' e ')}`);
+  if (now) parts.push(`${now} vence${now > 1 ? 'm' : ''} em breve`);
+  const title = parts.join(' · ');
+  return h('div', { class: `alert-banner ${alerts.level}`, role: 'alert' },
+    h('div', { class: 'ab-head' },
+      h('b', { text: `⏰ ${title}` }),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Dispensar aviso', text: '✕', onclick: () => {
+        try { localStorage.setItem(ALERT_KEY, sig); } catch { /* sem armazenamento: some só até recarregar */ }
+        render();
+      } })),
+    h('ul', {}, alerts.items.slice(0, 4).map((d) => h('li', { role: 'button', tabindex: '0', onclick: () => openEntry(d.entry) },
+      h('span', { text: d.entry.description }), h('small', { text: dueText(d.status) }), h('b', { text: formatBRL(d.share) })))));
 }
 
 function calendarCard(scope) {
@@ -1009,7 +1028,7 @@ const KIND_CFG = {
   expense: { amount: 'Valor', monthsLabel: null, start: 'Mês do gasto', method: true },
   installment: { amount: 'Valor da parcela', monthsLabel: 'Nº de parcelas', monthsRequired: true, start: 'Mês da 1ª parcela', method: true },
   fixed: { amount: 'Valor por mês', monthsLabel: 'Duração (meses)', monthsHint: 'vazio = sem fim', start: 'A partir de', method: true },
-  income: { amount: 'Valor', monthsLabel: 'Duração (meses)', monthsHint: 'vazio = todo mês', start: 'A partir de', method: false },
+  income: { amount: 'Valor', monthsLabel: 'Duração (meses)', monthsHint: 'vazio = todo mês · 1 = renda extra, só neste mês', start: 'A partir de', method: false },
 };
 
 function fillFormStatics() {
@@ -1149,6 +1168,18 @@ function openEntry(entry) {
   f.split_on.checked = payer === 'both';
   setKind(entry ? entry.kind : 'expense');
   $('#entry-dialog').showModal();
+}
+
+// Atalho "Renda extra": abre o formulário já como renda de um mês só (duração 1) no mês que está na tela.
+function openExtraIncome() {
+  openEntry(null);
+  setKind('income');
+  const f = $('#entry-form');
+  f.months.value = '1';
+  f.description.value = 'Renda extra';
+  $('#entry-title').textContent = 'Renda extra (só neste mês)';
+  f.amount.focus();
+  f.amount.select();
 }
 
 $('#entry-close').addEventListener('click', () => $('#entry-dialog').close());

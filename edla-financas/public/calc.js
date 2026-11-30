@@ -352,6 +352,15 @@ export function upcomingDues(entries, payments, userId, now = new Date(), horizo
   return out.sort((a, b) => a.status.days - b.status.days);
 }
 
+// Decide o que merece AVISO a partir da lista de `upcomingDues`.
+// Retorna { level: 'none' | 'warn' | 'danger', items: [{ entry, status, share }] } (items já na ordem em que aparecem).
+export function dueAlerts(list) {
+  // Política: avisa atrasadas (danger), as que vencem hoje e as que vencem em até 3 dias (warn).
+  const items = list.filter((d) => ['overdue', 'today', 'soon'].includes(d.status.state));
+  const level = items.some((d) => d.status.state === 'overdue') ? 'danger' : items.length ? 'warn' : 'none';
+  return { level, items };
+}
+
 // Calendário do mês: por dia do vencimento, quanto vence (cents), quanto ainda está em aberto e quais contas.
 export function calendarDays(entries, payments, month, scope = null) {
   const payers = new Map();
