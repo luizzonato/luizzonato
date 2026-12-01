@@ -3,6 +3,9 @@
 Formato `1.MENOR.CORREÇÃO`: o MENOR sobe a cada função nova e a CORREÇÃO sobe em consertos.
 A versão do app fica em `public/version.js` (e aparece na aba Sobre).
 
+## 1.5.5 — 01/12/2026
+- APK Android: passa a pedir a permissão de notificação e entrega os avisos do app (push) pelo Chrome (corrige o aviso das 8h que não chegava no Android, ex.: Poco X). Instalar o APK novo.
+
 ## 1.5.4 — 30/11/2026
 - Corrige o quadro escuro e desalinhado em "Maiores gastos do mês" no desktop (conflito de nome de classe com o cabeçalho).
 
