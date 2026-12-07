@@ -693,3 +693,18 @@ body[data-view='perfil'] .month-nav, body[data-view='sobre'] .month-nav { displa
 @media (prefers-reduced-motion: reduce) { .alert-banner { animation: none; } }
 
 .extra-income-btn { justify-self: start; min-height: 40px; padding: 8px 14px; }
+
+/* ---------- v1.6: Acerto do casal, status separado, duplicidade ---------- */
+.reserved-note { font-size: 0.85rem; color: var(--warn); background: var(--warn-bg); padding: 8px 12px; border-radius: 12px; margin: 0; font-weight: 600; }
+.check-btn.reserved { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); font-size: 0.85rem; }
+.item-row.is-reserved .item { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.month-status-box { display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--bg); border: 1.5px solid var(--line); }
+.month-status-box .payer-q { font-size: 0.85rem; color: var(--muted); }
+.settle-list { display: grid; gap: 8px; }
+.settle-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); }
+.settle-row.done { opacity: 0.72; }
+.settle-row .t { display: grid; min-width: 0; }
+.settle-row .t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; }
+.settle-row .t small { font-size: 0.76rem; }
+.btn-pill { border: 0; cursor: pointer; font-weight: 700; min-height: 28px; padding: 4px 10px; }
+.dup-banner { background: rgba(255, 190, 60, 0.08); border-color: rgba(255, 190, 60, 0.45); }

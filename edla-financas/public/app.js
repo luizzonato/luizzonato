@@ -2,7 +2,7 @@ import { googleConfigured, preloadGoogle, pendingRedirectToken, googleIdToken, g
 import { buildExtrato, extratoFileName } from '/extrato.js';
 import { APP_VERSION } from '/version.js';
 import {
-  KIND_LABEL, addMonths, currentMonth, monthLabel, summarize, monthsBetween, lastSeenText, dueStatus, dueText, upcomingDues, dueAlerts, alertSummary, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL,
+  KIND_LABEL, addMonths, currentMonth, monthLabel, occurrence, summarize, monthsBetween, lastSeenText, dueStatus, dueText, upcomingDues, dueAlerts, alertSummary, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL, coupleSettlement, duplicateWarnings,
 } from '/calc.js';
 
 // Segurança: todo texto vindo do usuário entra na tela via textContent (nunca innerHTML).
@@ -35,6 +35,7 @@ const state = {
   filterMethod: null,
   sortBy: 'value',
   payer: 'me',
+  monthStatus: 'open',
   editingCat: null,
   simText: '',
   kind: 'expense',
@@ -261,7 +262,8 @@ function renderResumo() {
     h('div', { class: 'stats' },
       h('div', { class: 'stat' }, h('small', { text: 'Recebido' }), h('strong', { text: formatBRL(s.received) })),
       h('div', { class: 'stat' }, h('small', { text: 'Pago' }), h('strong', { text: formatBRL(s.paid) })),
-      h('div', { class: 'stat' }, h('small', { text: 'A pagar' }), h('strong', { text: formatBRL(s.toPay) }))),
+      h('div', { class: 'stat' }, h('small', { text: s.reserved > 0 ? 'Falta arrumar' : 'A pagar' }), h('strong', { text: formatBRL(s.reserved > 0 ? s.uncovered : s.toPay) }))),
+    s.reserved > 0 && h('p', { class: 'reserved-note', text: `🏦 ${formatBRL(s.reserved)} já separado/reservado (total a pagar: ${formatBRL(s.toPay)}).` }),
     daily && h('p', { class: 'muted', text: `Dá para gastar até ${formatBRL(daily.perDay)} por dia nos ${daily.daysLeft} dias que restam.` }));
 
   // Simulador: "e se eu gastar mais X?"
@@ -286,8 +288,8 @@ function renderResumo() {
     h('button', { type: 'button', class: state.scope === 'me' ? 'active' : '', text: 'Meu', onclick: () => { state.scope = 'me'; render(); } }),
     h('button', { type: 'button', class: state.scope === 'couple' ? 'active' : '', text: 'Casal', onclick: () => { state.scope = 'couple'; render(); } }));
 
-  root.replaceChildren(...[alertBanner()].filter(Boolean), scopeBar, kpiCard(s, scope),
-    h('button', { class: 'btn extra-income-btn', type: 'button', text: '➕ Renda extra', onclick: openExtraIncome }), hero, dueCard(), trendCard(scope),
+  root.replaceChildren(...[alertBanner(), duplicateCard(scope)].filter(Boolean), scopeBar, kpiCard(s, scope),
+    h('button', { class: 'btn extra-income-btn', type: 'button', text: '➕ Renda extra', onclick: openExtraIncome }), hero, settlementCard(), dueCard(), trendCard(scope),
     coupleCard(), categoryCompareCard(scope), topCard(s), endingCard(scope), sim,
     barsCard('Por cartão / forma de pagamento', s.byMethod, s.committed),
     barsCard('Por categoria', s.byCategory, s.committed, 'desk-hide'));
@@ -446,6 +448,56 @@ function renderLancamentos() {
     list);
 }
 
+function settlementCard() {
+  const me = state.user;
+  const p = state.partner;
+  if (!p) return null;
+  const st = coupleSettlement(state.entries, state.month, state.payments, me.id, p.id);
+  if (!st.items.length) return null;
+  const partnerName = firstName(p.name);
+  let headline;
+  let level = 'ok';
+  if (st.net > 0) { headline = `${partnerName} precisa te passar ${formatBRL(st.net)}`; level = 'soon'; }
+  else if (st.net < 0) { headline = `Você precisa passar ${formatBRL(Math.abs(st.net))} para ${partnerName}`; level = 'soon'; }
+  else headline = 'Tudo acertado entre vocês neste mês ✓';
+
+  const rows = st.items.map((it) => {
+    const canToggle = it.direction === 'in' || (it.direction === 'out');
+    const forPartner = it.direction === 'in';
+    return h('div', { class: `settle-row${it.settled ? ' done' : ''}` },
+      h('span', { class: 't' },
+        h('b', { text: it.entry.description }),
+        h('small', { class: 'muted', text: it.direction === 'in' ? `${partnerName} → você` : `você → ${partnerName}` })),
+      h('b', { text: formatBRL(it.cents) }),
+      canToggle && h('button', {
+        type: 'button',
+        class: `pill btn-pill ${it.settled ? 'ok' : 'open'}`,
+        text: it.settled ? 'acertado ✓' : 'pendente',
+        title: it.settled ? 'Desmarcar acerto' : 'Marcar como acertado',
+        onclick: () => setPaymentStatus(it.entry, it.settled ? 'open' : 'paid', null, forPartner),
+      }));
+  });
+
+  return h('div', { class: 'card settle-card' },
+    h('h3', { text: 'Acerto do casal' }),
+    h('div', { class: `insight ${level}` }, h('b', { text: headline }),
+      st.partnerOwesMe > 0 && st.iOwePartner > 0
+        ? `A receber: ${formatBRL(st.partnerOwesMe)} · A repassar: ${formatBRL(st.iOwePartner)}.`
+        : 'Baseado nas contas divididas e lançadas para a outra pessoa.'),
+    h('div', { class: 'settle-list' }, rows));
+}
+
+function duplicateCard(scope) {
+  const warns = duplicateWarnings(state.entries, state.month, scope);
+  if (!warns.length) return null;
+  return h('div', { class: 'alert-banner dup-banner', role: 'status' },
+    h('div', { class: 'ab-head' }, h('b', { text: '⚠️ Possível duplicidade em fatura de cartão' })),
+    h('ul', {}, warns.map((w) => h('li', { role: 'button', tabindex: '0', onclick: () => openEntry(w.cardEntry) },
+      h('span', { text: `${w.cardEntry.description} (${formatBRL(w.cardCents)}) + ${w.items.map((x) => x.entry.description).join(', ')} no mesmo cartão` }),
+      h('b', { text: `±${formatBRL(w.overlapCents)}` })))),
+    h('small', { class: 'muted', text: 'Se esses itens já estiverem dentro da fatura do cartão, você pode estar somando o valor duas vezes.' }));
+}
+
 function itemRow(i) {
   let when = '';
   if (i.kind === 'installment') when = `parcela ${i.occ.n}/${i.occ.of}`;
@@ -453,16 +505,23 @@ function itemRow(i) {
   const splitTxt = i.split_pct !== null && i.split_pct !== undefined && i.kind !== 'income'
     ? `dividida ${i.split_pct}/${100 - i.split_pct} · sua parte ${formatBRL(shareOf(i, state.user.id))}` : '';
   const forTxt = i.partner_only ? (i.owner_id === state.user.id ? `só ${state.partner ? firstName(state.partner.name) : 'o outro'}` : 'só sua') : '';
-  const parts = [i.kind === 'income' ? 'Renda' : i.method || i.category, when, i.created_by && `por ${i.created_by}`, splitTxt, forTxt,
-    i.is_private ? '🔒 privado' : ''].filter(Boolean);
   const mine = shareOf(i, state.user.id) > 0;
-  const done = i.paid_by.includes(state.user.id);
+  const canMarkPartner = Boolean(i.partner_only && i.owner_id === state.user.id && state.partner);
+  const targetUid = canMarkPartner ? state.partner.id : state.user.id;
+  const payInfo = (i.paid_map && i.paid_map[targetUid]) || null;
+  const done = Boolean(payInfo && payInfo.status === 'paid');
+  const reserved = Boolean(payInfo && payInfo.status === 'reserved');
+  const customPaid = done && payInfo.paid_cents != null && payInfo.paid_cents !== shareOf(i, targetUid);
+  const parts = [i.kind === 'income' ? 'Renda' : i.method || i.category, when, i.created_by && `por ${i.created_by}`, splitTxt, forTxt,
+    reserved ? '🏦 separado' : '',
+    customPaid ? `pago ${formatBRL(payInfo.paid_cents)} (prev. ${formatBRL(shareOf(i, targetUid))})` : '',
+    i.is_private ? '🔒 privado' : ''].filter(Boolean);
   const verb = i.kind === 'income' ? 'recebido' : 'pago';
-  const check = mine && h('button', {
-    type: 'button', class: `check-btn${done ? ' on' : ''}`, 'aria-pressed': String(done),
-    'aria-label': done ? `Desmarcar ${verb}` : `Marcar como ${verb}`, title: done ? `Desmarcar ${verb}` : `Marcar como ${verb}`,
-    text: done ? '✓' : '',
-    onclick: () => togglePaid(i, !done),
+  const check = (mine || canMarkPartner) && h('button', {
+    type: 'button', class: `check-btn${done ? ' on' : ''}${reserved ? ' reserved' : ''}`, 'aria-pressed': String(done),
+    'aria-label': done ? `Desmarcar ${verb}` : `Marcar como ${verb}`, title: done ? `Desmarcar ${verb}` : (reserved ? 'Separado — toque para marcar como pago' : `Marcar como ${verb}`),
+    text: done ? '✓' : (reserved ? '🏦' : ''),
+    onclick: () => setPaymentStatus(i, done ? 'open' : 'paid', null, canMarkPartner),
   });
   const ds = dueStatus(i, state.month, done, new Date());
   const dueLine = ds.state !== 'none' && h('small', { class: `due ${ds.state}`, text: dueText(ds, i.kind === 'income') });
@@ -470,7 +529,7 @@ function itemRow(i) {
     h('span', { class: `badge${i.kind === 'income' ? ' income' : ''}`, 'aria-hidden': 'true', text: KIND_ICON[i.kind] }),
     h('span', { class: 't' }, h('b', { text: i.description }), h('small', { text: parts.join(' · ') }), dueLine),
     h('span', { class: `v${i.kind === 'income' ? ' income' : ''}`, text: `${i.kind === 'income' ? '+' : ''}${formatBRL(i.amount_cents)}` }));
-  return h('div', { class: `item-row${done ? ' paid' : ''}` }, check || h('span', { class: 'check-spacer' }), main);
+  return h('div', { class: `item-row${done ? ' paid' : ''}${reserved ? ' is-reserved' : ''}` }, check || h('span', { class: 'check-spacer' }), main);
 }
 
 // Tudo pago = existe algo a pagar no mês e nada falta.
@@ -494,20 +553,24 @@ function confetti() {
   setTimeout(() => box.remove(), 4800);
 }
 
-async function togglePaid(entry, paid) {
-  const mine = (p) => p.entry_id === entry.id && p.month === state.month && p.user_id === state.user.id;
+async function setPaymentStatus(entry, status, paidCents = null, forPartner = false) {
+  const targetUid = forPartner && state.partner ? state.partner.id : state.user.id;
+  const match = (p) => p.entry_id === entry.id && p.month === state.month && p.user_id === targetUid;
   const before = state.payments;
   const me = { userId: state.user.id };
   const wasAll = allPaid(summarize(state.entries, state.month, me, before));
-  // atualiza na hora; se o servidor recusar, volta ao que era
-  state.payments = paid ? [...before, { entry_id: entry.id, month: state.month, user_id: state.user.id }] : before.filter((p) => !mine(p));
+  const nextRow = { entry_id: entry.id, month: state.month, user_id: targetUid, status, paid_cents: status === 'paid' ? paidCents : null };
+  state.payments = status === 'open' ? before.filter((p) => !match(p)) : [...before.filter((p) => !match(p)), nextRow];
   render();
-  if (paid && !wasAll && allPaid(summarize(state.entries, state.month, me, state.payments))) {
+  if (!forPartner && status === 'paid' && !wasAll && allPaid(summarize(state.entries, state.month, me, state.payments))) {
     confetti();
     toast('🎉 Parabéns! Tudo pago neste mês');
   }
   try {
-    await api('/api/payments', { method: 'POST', body: { entry_id: entry.id, month: state.month, paid } });
+    await api('/api/payments', {
+      method: 'POST',
+      body: { entry_id: entry.id, month: state.month, status, paid_cents: status === 'paid' ? paidCents : null, for_partner: forPartner },
+    });
   } catch (e) {
     state.payments = before;
     render();
@@ -793,7 +856,7 @@ function fixedCard(scope) {
 function renderAnalises() {
   const scope = state.scope === 'me' ? { userId: state.user.id } : null;
   const s = summarize(state.entries, state.month, scope, state.payments);
-  $('#view-analises').replaceChildren(scopeBarEl(), h('button', { class: 'btn primary extrato-btn', type: 'button', text: '📄 Gerar extrato em PDF', onclick: openExtrato }), paceCard(s, scope), fixedCard(scope), calendarCard(scope), timelineCard(scope), fairCard(), splitsCard());
+  $('#view-analises').replaceChildren(...[scopeBarEl(), h('button', { class: 'btn primary extrato-btn', type: 'button', text: '📄 Gerar extrato em PDF', onclick: openExtrato }), paceCard(s, scope), fixedCard(scope), settlementCard(), calendarCard(scope), timelineCard(scope), fairCard(), splitsCard()].filter(Boolean));
 }
 
 // ---------- Extrato em PDF ----------
@@ -927,7 +990,7 @@ function renderSobre() {
 
     h('footer', { class: 'about-foot' },
       h('span', {}, 'Conectado como ', h('b', { text: state.user.name })),
-      h('span', { class: 'muted', text: 'Couple Bank · versão 1.0' })));
+      h('span', { class: 'muted', text: `Couple Bank · versão ${APP_VERSION}` })));
 }
 
 // ---------- Perfil ----------
@@ -1159,6 +1222,7 @@ function setKind(kind) {
   $('#amount-label').textContent = cfg.amount;
   $('#start-label').textContent = cfg.start;
   $('#f-months').hidden = !cfg.monthsLabel;
+  $('#f-start-inst').hidden = kind !== 'installment';
   if (cfg.monthsLabel) {
     $('#months-label').textContent = cfg.monthsLabel;
     $('#entry-form [name=months]').placeholder = cfg.monthsHint || 'Ex.: 10';
@@ -1188,6 +1252,28 @@ function updateTotalHint() {
 }
 $('#entry-form').addEventListener('input', updateTotalHint);
 
+function renderMonthStatusSeg() {
+  const entry = state.editingEntry;
+  const box = $('#f-month-status');
+  if (!entry || !occurrence(entry, state.month)) { box.hidden = true; return; }
+  const mine = shareOf(entry, state.user.id) > 0;
+  const canPartner = Boolean(entry.partner_only && entry.owner_id === state.user.id && state.partner);
+  if (!mine && !canPartner) { box.hidden = true; return; }
+  box.hidden = false;
+  const income = state.kind === 'income';
+  const label = monthLabel(state.month);
+  $('#month-status-title').textContent = `Situação em ${label.charAt(0).toUpperCase() + label.slice(1)}${canPartner ? ` (${firstName(state.partner.name)})` : ''}`;
+  const opts = income
+    ? [['open', 'A receber'], ['paid', '✓ Recebido']]
+    : [['open', 'A pagar'], ['reserved', '🏦 Separado'], ['paid', '✓ Pago']];
+  if (income && state.monthStatus === 'reserved') state.monthStatus = 'open';
+  $('#month-status-seg').replaceChildren(...opts.map(([k, txt]) => h('button', {
+    type: 'button', role: 'radio', 'aria-checked': String(state.monthStatus === k), text: txt,
+    onclick: () => { state.monthStatus = k; renderMonthStatusSeg(); },
+  })));
+  $('#f-paid-amount').hidden = state.monthStatus !== 'paid';
+}
+
 function openEntry(entry) {
   const f = $('#entry-form');
   f.reset();
@@ -1211,6 +1297,15 @@ function openEntry(entry) {
     f.note.value = entry.note;
     f.due_day.value = entry.due_day ? String(entry.due_day) : '';
     f.months.value = entry.kind === 'expense' || entry.months === null ? '' : String(entry.months);
+    f.start_installment.value = entry.kind === 'installment' && entry.start_installment > 1 ? String(entry.start_installment) : '';
+    const canPartner = Boolean(entry.partner_only && entry.owner_id === state.user.id && state.partner);
+    const targetUid = canPartner ? state.partner.id : state.user.id;
+    const payRow = state.payments.find((p) => p.entry_id === entry.id && p.month === state.month && p.user_id === targetUid);
+    state.monthStatus = payRow ? (payRow.status || 'paid') : 'open';
+    f.paid_amount.value = payRow && payRow.paid_cents != null ? (payRow.paid_cents / 100).toFixed(2).replace('.', ',') : '';
+  } else {
+    state.monthStatus = 'open';
+    f.paid_amount.value = '';
   }
   // "Quem paga?": relativo a quem está editando (os dados guardam a visão de quem lançou)
   const creatorEdit = !entry || entry.owner_id === state.user.id;
@@ -1223,6 +1318,7 @@ function openEntry(entry) {
   state.payer = payer;
   f.split_on.checked = payer === 'both';
   setKind(entry ? entry.kind : 'expense');
+  renderMonthStatusSeg();
   $('#entry-dialog').showModal();
 }
 
@@ -1266,6 +1362,26 @@ $('#entry-form').addEventListener('submit', async (ev) => {
     if (cfg.monthsRequired && (months === null || months < 2)) return void (err.textContent = 'Informe o número de parcelas (2 ou mais).');
   }
 
+  let start_installment = 1;
+  if (kind === 'installment') {
+    const rawStart = f.start_installment.value.trim();
+    if (rawStart) {
+      start_installment = Number(rawStart);
+      if (!Number.isInteger(start_installment) || start_installment < 1 || start_installment > months) {
+        return void (err.textContent = `A parcela inicial deve ser entre 1 e ${months}.`);
+      }
+    }
+  }
+
+  let paidAmountCents = null;
+  if (state.editingId && !$('#f-month-status').hidden && state.monthStatus === 'paid') {
+    const rawPaid = f.paid_amount.value.trim();
+    if (rawPaid) {
+      paidAmountCents = parseBRL(rawPaid);
+      if (!paidAmountCents || paidAmountCents <= 0) return void (err.textContent = 'Informe um valor pago válido para este mês.');
+    }
+  }
+
   if (kind === 'installment' && f.is_total.checked && amount && months) amount = Math.round(amount / months);
   if (!amount || amount <= 0) return void (err.textContent = 'Informe um valor válido, como 52,90.');
 
@@ -1277,6 +1393,7 @@ $('#entry-form').addEventListener('submit', async (ev) => {
     category: kind === 'income' ? 'Renda' : (f.category.value === '__new__' ? f.new_category.value.trim() : f.category.value),
     start_month: f.start_month.value,
     months,
+    start_installment,
     note: f.note.value.trim(),
     split_pct: null,
     due_day: null,
@@ -1309,8 +1426,16 @@ $('#entry-form').addEventListener('submit', async (ev) => {
       body.category = created.name;
       fillCategorySelect(created.name);
     }
-    if (state.editingId) await api(`/api/entries/${state.editingId}`, { method: 'PUT', body });
-    else await api('/api/entries', { method: 'POST', body });
+    if (state.editingId) {
+      await api(`/api/entries/${state.editingId}`, { method: 'PUT', body });
+      if (!$('#f-month-status').hidden) {
+        const canPartner = Boolean(state.editingEntry && state.editingEntry.partner_only && state.editingEntry.owner_id === state.user.id && state.partner);
+        await api('/api/payments', {
+          method: 'POST',
+          body: { entry_id: state.editingId, month: state.month, status: state.monthStatus, paid_cents: state.monthStatus === 'paid' ? paidAmountCents : null, for_partner: canPartner },
+        });
+      }
+    } else await api('/api/entries', { method: 'POST', body });
     $('#entry-dialog').close();
     await reloadEntries();
     toast('Salvo ✓');

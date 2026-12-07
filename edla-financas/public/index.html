@@ -103,6 +103,10 @@
           <input name="months" inputmode="numeric" maxlength="3" autocomplete="off">
         </label>
       </div>
+      <label class="field" id="f-start-inst" hidden>
+        <span>Começar na parcela nº (opcional)</span>
+        <input name="start_installment" inputmode="numeric" maxlength="3" placeholder="1 (ex.: 2 se já está na 2/5)" autocomplete="off">
+      </label>
       <label id="f-istotal" class="check" hidden><input type="checkbox" name="is_total"> <span>O valor acima é o <b>total da compra</b> (o app divide pelas parcelas)</span></label>
       <p id="total-hint" class="hint" hidden></p>
 
@@ -144,6 +148,15 @@
         </div>
       </div>
       <label id="f-private" class="check private" hidden><input type="checkbox" name="is_private"> <span>🔒 Privado: só eu vejo</span></label>
+
+      <div id="f-month-status" class="month-status-box" hidden>
+        <b id="month-status-title" class="payer-q">Situação neste mês</b>
+        <div class="seg payer-seg" id="month-status-seg" role="radiogroup" aria-label="Situação neste mês"></div>
+        <label class="field" id="f-paid-amount" hidden>
+          <span>Valor pago neste mês (opcional — não altera outros meses)</span>
+          <input name="paid_amount" inputmode="decimal" placeholder="Igual ao valor previsto" autocomplete="off">
+        </label>
+      </div>
 
       <p id="entry-error" class="error" role="alert"></p>
       <div class="sheet-actions">

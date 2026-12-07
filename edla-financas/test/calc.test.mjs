@@ -204,3 +204,62 @@ test('só para a outra pessoa: quem lançou não paga nada, o outro paga tudo', 
   assert.equal(sum2([r], '2026-12', { userId: 2 }).income, 300000); // renda lançada para ela é dela
   assert.equal(sum2([r], '2026-12', { userId: 1 }).income, 0);
 });
+
+import { coupleSettlement, duplicateWarnings } from '../public/calc.js';
+test('v1.6: parcela inicial no meio (ex.: 2/5)', () => {
+  const p = e({ kind: 'installment', amount_cents: 1954, start_month: '2026-12', months: 5, start_installment: 2, owner_id: 1 });
+  assert.equal(occurrence(p, '2026-11'), null);
+  assert.deepEqual(occurrence(p, '2026-12'), { n: 2, of: 5 });
+  assert.deepEqual(occurrence(p, '2027-03'), { n: 5, of: 5 });
+  assert.equal(occurrence(p, '2027-04'), null);
+  const end = endingCommitments([p], '2026-12', { userId: 1 }, 6);
+  assert.equal(end.length, 1);
+  assert.equal(end[0].last, '2027-03');
+  assert.equal(end[0].free_from, '2027-04');
+});
+
+test('v1.6: status reservado e valor real pago na baixa (só naquele mês)', () => {
+  const emp = e({ id: 10, kind: 'installment', amount_cents: 34484, start_month: '2026-12', months: 9, owner_id: 1, due_day: 10 });
+  const alug = e({ id: 11, kind: 'fixed', amount_cents: 120000, start_month: '2026-12', months: null, owner_id: 1, due_day: 17 });
+  const pays = [
+    { entry_id: 10, month: '2026-12', user_id: 1, status: 'paid', paid_cents: 34159 },
+    { entry_id: 11, month: '2026-12', user_id: 1, status: 'reserved', paid_cents: null },
+  ];
+  const dez = sum2([emp, alug], '2026-12', { userId: 1 }, pays);
+  assert.equal(dez.committed, 34159 + 120000);
+  assert.equal(dez.paid, 34159);
+  assert.equal(dez.reserved, 120000);
+  assert.equal(dez.toPay, 120000);
+  assert.equal(dez.uncovered, 0);
+  // Mês seguinte continua com o valor original da série (344,84)
+  const jan = sum2([emp], '2027-01', { userId: 1 }, pays);
+  assert.equal(jan.committed, 34484);
+  assert.equal(jan.paid, 0);
+  // Conta reservada ainda aparece nos próximos vencimentos para lembrar de transferir
+  const dues = upcomingDues([emp, alug], pays, 1, new Date(2026, 11, 10), 14);
+  assert.equal(dues.length, 1);
+  assert.equal(dues[0].entry.id, 11);
+});
+
+test('v1.6: acerto do casal (divididas + só parceiro)', () => {
+  const iphone = e({ id: 1, kind: 'installment', description: 'iPhone', amount_cents: 99100, start_month: '2026-12', months: 10, owner_id: 1, split_pct: 50 });
+  const amazon = e({ id: 2, kind: 'installment', description: 'Amazon 4x', amount_cents: 8304, start_month: '2026-12', months: 4, owner_id: 1, partner_only: 1 });
+  const dela = e({ id: 3, kind: 'expense', description: 'Mercado', amount_cents: 10000, start_month: '2026-12', owner_id: 2, split_pct: 50 });
+  const pays = [{ entry_id: 1, month: '2026-12', user_id: 2, status: 'paid' }]; // parceiro já pagou iPhone
+  const st = coupleSettlement([iphone, amazon, dela], '2026-12', pays, 1, 2);
+  assert.equal(st.partnerOwesMe, 8304);
+  assert.equal(st.iOwePartner, 5000);
+  assert.equal(st.net, 3304);
+  assert.equal(st.items.length, 3);
+});
+
+test('v1.6: alerta de possível duplicidade em fatura de cartão', () => {
+  const inter = e({ id: 1, kind: 'expense', description: 'Inter', amount_cents: 15724, method: 'Inter', start_month: '2026-12', owner_id: 1 });
+  const tp = e({ id: 2, kind: 'fixed', description: 'TotalPass', amount_cents: 8990, method: 'Inter', start_month: '2026-12', owner_id: 1 });
+  const pix1 = e({ id: 3, kind: 'expense', description: 'Pix', amount_cents: 5000, method: 'Pix', start_month: '2026-12', owner_id: 1 });
+  const pix2 = e({ id: 4, kind: 'expense', description: 'Feira', amount_cents: 3000, method: 'Pix', start_month: '2026-12', owner_id: 1 });
+  const warns = duplicateWarnings([inter, tp, pix1, pix2], '2026-12', { userId: 1 });
+  assert.equal(warns.length, 1);
+  assert.equal(warns[0].cardEntry.id, 1);
+  assert.equal(warns[0].overlapCents, 8990);
+});

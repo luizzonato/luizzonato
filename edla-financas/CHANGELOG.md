@@ -3,6 +3,14 @@
 Formato `1.MENOR.CORREÇÃO`: o MENOR sobe a cada função nova e a CORREÇÃO sobe em consertos.
 A versão do app fica em `public/version.js` (e aparece na aba Sobre).
 
+## 1.6.0 — 07/12/2026
+- Card **Acerto do casal** no Resumo e em Análises (mostra quem precisa passar quanto para quem no mês e permite marcar como acertado).
+- Quem lançou um gasto "só do outro" agora também pode dar baixa/acertar a conta.
+- **Valor pago na baixa**: permite informar o valor real pago só naquele mês (ex.: desconto por antecipação) sem alterar as demais parcelas.
+- **Parcela inicial**: permite começar parcelamentos no meio (ex.: parcela 2 de 5).
+- **Status "Separado / Reservado"**: marca contas com dinheiro já guardado (ex.: aluguel na caixinha) e mostra quanto realmente falta arrumar.
+- **Alerta de possível duplicidade** quando há fatura de cartão e gasto avulso no mesmo cartão no mês.
+
 ## 1.5.5 — 01/12/2026
 - APK Android: passa a pedir a permissão de notificação e entrega os avisos do app (push) pelo Chrome (corrige o aviso das 8h que não chegava no Android, ex.: Poco X). Instalar o APK novo.
 

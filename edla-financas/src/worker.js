@@ -148,10 +148,17 @@ function validateEntry(body) {
   const note = str(body.note ?? '', 'observação', { max: 200 });
 
   let months = body.months ?? null;
+  let start_installment = 1;
   if (kind === 'expense') {
     months = 1;
   } else if (kind === 'installment') {
     if (!Number.isInteger(months) || months < 2 || months > 120) throw new HttpError(400, 'Número de parcelas inválido.');
+    if (body.start_installment !== undefined && body.start_installment !== null) {
+      if (!Number.isInteger(body.start_installment) || body.start_installment < 1 || body.start_installment > months) {
+        throw new HttpError(400, 'Parcela inicial inválida.');
+      }
+      start_installment = body.start_installment;
+    }
   } else if (months !== null && (!Number.isInteger(months) || months < 1 || months > 600)) {
     throw new HttpError(400, 'Duração inválida.');
   }
@@ -162,7 +169,7 @@ function validateEntry(body) {
   if (kind === 'income' || is_private || partner_only) split_pct = null; // renda, privado e "só do outro" não se dividem
   let due_day = body.due_day ?? null;
   if (due_day !== null && (!Number.isInteger(due_day) || due_day < 1 || due_day > 31)) throw new HttpError(400, 'Dia de vencimento inválido.');
-  return { kind, description, amount_cents: amount, method, category, start_month, months, note, split_pct, is_private, due_day, partner_only };
+  return { kind, description, amount_cents: amount, method, category, start_month, months, start_installment, note, split_pct, is_private, due_day, partner_only };
 }
 
 const AVATAR_MAGIC = {
@@ -435,7 +442,7 @@ async function handleApi(request, env, url) {
     if (method === 'GET') {
       const { results } = await env.DB.prepare(
         `SELECT e.id, e.kind, e.description, e.amount_cents, e.method, e.category,
-                e.start_month, e.months, e.note, e.created_at, e.is_private, e.split_pct, e.due_day, e.partner_only,
+                e.start_month, e.months, e.start_installment, e.note, e.created_at, e.is_private, e.split_pct, e.due_day, e.partner_only,
                 e.created_by AS owner_id, u.name AS created_by
          FROM entries e LEFT JOIN users u ON u.id = e.created_by
          WHERE (e.is_private = 0 OR ? = 1)
@@ -443,7 +450,7 @@ async function handleApi(request, env, url) {
       ).bind(owner ? 1 : 0).all();
       const partner = await env.DB.prepare('SELECT id, name FROM users WHERE id != ? ORDER BY id LIMIT 1').bind(user.id).first();
       const pays = await env.DB.prepare(
-        `SELECT p.entry_id, p.month, p.user_id FROM payments p JOIN entries e ON e.id = p.entry_id
+        `SELECT p.entry_id, p.month, p.user_id, p.status, p.paid_cents FROM payments p JOIN entries e ON e.id = p.entry_id
          WHERE (e.is_private = 0 OR ? = 1)`,
       ).bind(owner ? 1 : 0).all();
       return json({ entries: results, categories: await listCategories(env), partner: partner || null, payments: pays.results });
@@ -453,9 +460,9 @@ async function handleApi(request, env, url) {
       await assertCategory(env, e);
       if (!owner) { e.is_private = 0; }
       const res = await env.DB.prepare(
-        `INSERT INTO entries (kind, description, amount_cents, method, category, start_month, months, note, created_by, is_private, split_pct, due_day, partner_only)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, user.id, e.is_private, e.split_pct, e.due_day, e.partner_only).run();
+        `INSERT INTO entries (kind, description, amount_cents, method, category, start_month, months, start_installment, note, created_by, is_private, split_pct, due_day, partner_only)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.start_installment, e.note, user.id, e.is_private, e.split_pct, e.due_day, e.partner_only).run();
       return json({ ok: true, id: res.meta.last_row_id }, 201);
     }
   }
@@ -465,15 +472,40 @@ async function handleApi(request, env, url) {
     const entryId = body.entry_id;
     if (!Number.isInteger(entryId) || entryId < 1) throw new HttpError(400, 'Lançamento inválido.');
     const month = validateMonth(body.month);
-    const visible = await env.DB.prepare('SELECT id FROM entries WHERE id = ? AND (is_private = 0 OR ? = 1)')
+    const entry = await env.DB.prepare('SELECT id, created_by, partner_only, split_pct FROM entries WHERE id = ? AND (is_private = 0 OR ? = 1)')
       .bind(entryId, isOwner(env, user) ? 1 : 0).first();
-    if (!visible) throw new HttpError(404, 'Lançamento não encontrado.');
-    if (body.paid === true) {
-      await env.DB.prepare('INSERT OR IGNORE INTO payments (entry_id, month, user_id) VALUES (?, ?, ?)').bind(entryId, month, user.id).run();
-    } else {
-      await env.DB.prepare('DELETE FROM payments WHERE entry_id = ? AND month = ? AND user_id = ?').bind(entryId, month, user.id).run();
+    if (!entry) throw new HttpError(404, 'Lançamento não encontrado.');
+
+    let targetUserId = user.id;
+    if (body.for_partner === true) {
+      if (entry.created_by !== user.id || (!entry.partner_only && entry.split_pct === null)) {
+        throw new HttpError(403, 'Sem permissão para marcar pelo parceiro neste lançamento.');
+      }
+      const partner = await env.DB.prepare('SELECT id FROM users WHERE id != ? ORDER BY id LIMIT 1').bind(user.id).first();
+      if (!partner) throw new HttpError(400, 'Parceiro ainda não entrou no app.');
+      targetUserId = partner.id;
     }
-    return json({ ok: true });
+
+    const status = body.status !== undefined ? body.status : (body.paid === true ? 'paid' : 'open');
+    if (!['open', 'paid', 'reserved'].includes(status)) throw new HttpError(400, 'Situação inválida.');
+
+    let paidCents = null;
+    if (body.paid_cents !== undefined && body.paid_cents !== null) {
+      if (!Number.isInteger(body.paid_cents) || body.paid_cents < 1 || body.paid_cents > 1_000_000_000) {
+        throw new HttpError(400, 'Valor pago inválido.');
+      }
+      paidCents = body.paid_cents;
+    }
+
+    if (status === 'open') {
+      await env.DB.prepare('DELETE FROM payments WHERE entry_id = ? AND month = ? AND user_id = ?').bind(entryId, month, targetUserId).run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO payments (entry_id, month, user_id, status, paid_cents) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(entry_id, month, user_id) DO UPDATE SET status = excluded.status, paid_cents = excluded.paid_cents`,
+      ).bind(entryId, month, targetUserId, status, status === 'paid' ? paidCents : null).run();
+    }
+    return json({ ok: true, user_id: targetUserId, status, paid_cents: status === 'paid' ? paidCents : null });
   }
 
   const m = /^\/api\/entries\/(\d{1,12})$/.exec(pathname);
@@ -485,10 +517,10 @@ async function handleApi(request, env, url) {
       const owner = isOwner(env, user) ? 1 : 0;
       // Quem não é o dono nunca altera a privacidade nem mexe em lançamento privado.
       const res = await env.DB.prepare(
-        `UPDATE entries SET kind=?, description=?, amount_cents=?, method=?, category=?, start_month=?, months=?, note=?,
+        `UPDATE entries SET kind=?, description=?, amount_cents=?, method=?, category=?, start_month=?, months=?, start_installment=?, note=?,
                 split_pct=?, due_day=?, partner_only=?, is_private = CASE WHEN ? = 1 THEN ? ELSE is_private END
          WHERE id = ? AND (is_private = 0 OR ? = 1)`,
-      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.note, e.split_pct, e.due_day, e.partner_only, owner, e.is_private, id, owner).run();
+      ).bind(e.kind, e.description, e.amount_cents, e.method, e.category, e.start_month, e.months, e.start_installment, e.note, e.split_pct, e.due_day, e.partner_only, owner, e.is_private, id, owner).run();
       if (!res.meta.changes) throw new HttpError(404, 'Lançamento não encontrado.');
       return json({ ok: true });
     }

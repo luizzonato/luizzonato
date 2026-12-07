@@ -47,10 +47,10 @@ export async function sendDailyPush(env, now = new Date(), fetchFn = fetch) {
 
   const { results: users } = await env.DB.prepare('SELECT id, username, push_notified_on FROM users').all();
   const { results: all } = await env.DB.prepare(
-    `SELECT e.id, e.kind, e.description, e.amount_cents, e.start_month, e.months, e.is_private, e.split_pct, e.due_day, e.partner_only,
+    `SELECT e.id, e.kind, e.description, e.amount_cents, e.start_month, e.months, e.start_installment, e.is_private, e.split_pct, e.due_day, e.partner_only,
             e.created_by AS owner_id FROM entries e`,
   ).all();
-  const { results: payments } = await env.DB.prepare('SELECT entry_id, month, user_id FROM payments').all();
+  const { results: payments } = await env.DB.prepare('SELECT entry_id, month, user_id, status, paid_cents FROM payments').all();
 
   const out = { sent: 0, removed: 0 };
   for (const u of users) {

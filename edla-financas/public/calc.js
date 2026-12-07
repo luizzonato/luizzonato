@@ -28,9 +28,14 @@ export function monthLabel(m) {
 export function occurrence(entry, month) {
   const offset = monthIndex(month) - monthIndex(entry.start_month);
   if (offset < 0) return null;
-  if (entry.months !== null && entry.months !== undefined && offset >= entry.months) return null;
-  return { n: offset + 1, of: entry.months ?? null };
+  const startInst = entry.start_installment || 1;
+  const n = startInst + offset;
+  if (entry.months !== null && entry.months !== undefined && n > entry.months) return null;
+  return { n, of: entry.months ?? null };
 }
+
+const isPaidRow = (p) => !p.status || p.status === 'paid';
+const isReservedRow = (p) => p.status === 'reserved';
 
 // Quanto do valor do lançamento conta para `userId` (em centavos). A parte do parceiro é o que sobra,
 // assim as duas partes sempre somam exatamente o valor total.
@@ -48,12 +53,13 @@ export function summarize(entries, month, scope = null, payments = []) {
   let income = 0;
   let committed = 0;
   let paid = 0; // gastos já pagos (a sua parte, ou a soma das partes pagas no "Casal")
+  let reserved = 0; // gastos separados/reservados (ainda não pagos, mas dinheiro guardado)
   let received = 0; // rendas já recebidas
-  const payers = new Map(); // id do lançamento -> quem marcou neste mês
+  const payByEntry = new Map(); // id do lançamento -> Map(user_id -> payment row)
   for (const p of payments) {
     if (p.month !== month) continue;
-    if (!payers.has(p.entry_id)) payers.set(p.entry_id, []);
-    payers.get(p.entry_id).push(p.user_id);
+    if (!payByEntry.has(p.entry_id)) payByEntry.set(p.entry_id, new Map());
+    payByEntry.get(p.entry_id).set(p.user_id, p);
   }
   const byMethod = new Map();
   const byCategory = new Map();
@@ -62,17 +68,52 @@ export function summarize(entries, month, scope = null, payments = []) {
   for (const e of entries) {
     const occ = occurrence(e, month);
     if (!occ) continue;
-    const cents = scope ? shareOf(e, scope.userId) : e.amount_cents;
-    const who = payers.get(e.id) || [];
-    const doneCents = scope ? (who.includes(scope.userId) ? cents : 0) : who.reduce((t, uid) => t + shareOf(e, uid), 0);
-    items.push({ ...e, occ, share_cents: cents, paid_by: who });
+    const pmap = payByEntry.get(e.id) || new Map();
+    const who = [];
+    const reservedBy = [];
+    const paidMap = {};
+    for (const [uid, p] of pmap.entries()) {
+      paidMap[uid] = { status: p.status || 'paid', paid_cents: p.paid_cents ?? null };
+      if (isPaidRow(p)) who.push(uid);
+      else if (isReservedRow(p)) reservedBy.push(uid);
+    }
+
+    let cents = scope ? shareOf(e, scope.userId) : e.amount_cents;
+    let doneCents = 0;
+    let resCents = 0;
+    if (scope) {
+      const myP = pmap.get(scope.userId);
+      if (myP && isPaidRow(myP)) {
+        const eff = myP.paid_cents ?? cents;
+        cents = eff;
+        doneCents = eff;
+      } else if (myP && isReservedRow(myP)) {
+        resCents = cents;
+      }
+    } else {
+      let delta = 0;
+      for (const [uid, p] of pmap.entries()) {
+        const baseShare = shareOf(e, uid);
+        if (isPaidRow(p)) {
+          const eff = p.paid_cents ?? baseShare;
+          doneCents += eff;
+          if (p.paid_cents != null) delta += p.paid_cents - baseShare;
+        } else if (isReservedRow(p)) {
+          resCents += baseShare;
+        }
+      }
+      cents = Math.max(0, cents + delta);
+    }
+
+    items.push({ ...e, occ, share_cents: cents, paid_by: who, reserved_by: reservedBy, paid_map: paidMap });
     if (cents === 0) continue;
-    if (e.kind === 'income') received += doneCents;
-    else paid += doneCents;
     if (e.kind === 'income') {
+      received += doneCents;
       income += cents;
       continue;
     }
+    paid += doneCents;
+    reserved += resCents;
     committed += cents;
     const method = e.method || 'Sem forma definida';
     byMethod.set(method, (byMethod.get(method) || 0) + cents);
@@ -84,7 +125,9 @@ export function summarize(entries, month, scope = null, payments = []) {
     income,
     committed,
     paid,
-    toPay: committed - paid,
+    reserved,
+    toPay: Math.max(0, committed - paid),
+    uncovered: Math.max(0, committed - paid - reserved),
     received,
     leftover: income - committed,
     pct: income > 0 ? (committed / income) * 100 : null,
@@ -178,7 +221,7 @@ export function endingCommitments(entries, month, scope, horizon = 6) {
   const out = [];
   for (const e of entries) {
     if (e.kind === 'income' || e.kind === 'expense' || e.months === null || e.months === undefined) continue;
-    const last = addMonths(e.start_month, e.months - 1);
+    const last = addMonths(e.start_month, e.months - (e.start_installment || 1));
     const d = monthIndex(last) - monthIndex(month);
     if (d < 0 || d > horizon - 1) continue;
     const cents = scope ? shareOf(e, scope.userId) : e.amount_cents;
@@ -253,7 +296,7 @@ export function fairness(entries, month, idA, idB, payments = []) {
 export function openSplits(entries, month, payments, idA, idB) {
   const paidBy = new Map();
   for (const p of payments) {
-    if (p.month !== month) continue;
+    if (p.month !== month || !isPaidRow(p)) continue;
     if (!paidBy.has(p.entry_id)) paidBy.set(p.entry_id, new Set());
     paidBy.get(p.entry_id).add(p.user_id);
   }
@@ -344,7 +387,7 @@ export function upcomingDues(entries, payments, userId, now = new Date(), horizo
       if (e.kind === 'income' || !e.due_day || !occurrence(e, m)) continue;
       const share = shareOf(e, userId);
       if (share <= 0) continue;
-      if (payments.some((p) => p.entry_id === e.id && p.month === m && p.user_id === userId)) continue;
+      if (payments.some((p) => p.entry_id === e.id && p.month === m && p.user_id === userId && isPaidRow(p))) continue;
       const status = dueStatus(e, m, false, now);
       if (status.state === 'overdue' || status.days <= horizonDays) out.push({ entry: e, month: m, share, status });
     }
@@ -376,7 +419,7 @@ export function alertSummary(items) {
 export function calendarDays(entries, payments, month, scope = null) {
   const payers = new Map();
   for (const p of payments) {
-    if (p.month !== month) continue;
+    if (p.month !== month || !isPaidRow(p)) continue;
     if (!payers.has(p.entry_id)) payers.set(p.entry_id, []);
     payers.get(p.entry_id).push(p.user_id);
   }
@@ -429,4 +472,103 @@ export function compareCategories(curMap, prevMap) {
   return [...names]
     .map((name) => ({ name, cur: curMap.get(name) || 0, prev: prevMap.get(name) || 0 }))
     .sort((a, b) => Math.max(b.cur, b.prev) - Math.max(a.cur, a.prev));
+}
+
+// ---------- Acerto do casal e alerta de duplicidade (v1.6) ----------
+
+// Quanto falta acertar entre o casal neste mês (contas lançadas por um que pertencem total ou parcialmente ao outro).
+export function coupleSettlement(entries, month, payments, myId, partnerId) {
+  const payMap = new Map();
+  for (const p of payments) {
+    if (p.month !== month) continue;
+    payMap.set(`${p.entry_id}:${p.user_id}`, p);
+  }
+  let partnerOwesMe = 0;
+  let iOwePartner = 0;
+  const items = [];
+  for (const e of entries) {
+    if (e.kind === 'income' || e.is_private || !occurrence(e, month)) continue;
+    if (e.owner_id === myId) {
+      const base = shareOf(e, partnerId);
+      if (base <= 0) continue;
+      const p = payMap.get(`${e.id}:${partnerId}`);
+      const settled = Boolean(p && isPaidRow(p));
+      const cents = settled && p.paid_cents != null ? p.paid_cents : base;
+      items.push({ entry: e, cents, settled, direction: 'in' });
+      if (!settled) partnerOwesMe += cents;
+    } else if (e.owner_id === partnerId) {
+      const base = shareOf(e, myId);
+      if (base <= 0) continue;
+      const p = payMap.get(`${e.id}:${myId}`);
+      const settled = Boolean(p && isPaidRow(p));
+      const cents = settled && p.paid_cents != null ? p.paid_cents : base;
+      items.push({ entry: e, cents, settled, direction: 'out' });
+      if (!settled) iOwePartner += cents;
+    }
+  }
+  return { partnerOwesMe, iOwePartner, net: partnerOwesMe - iOwePartner, items };
+}
+
+const GENERIC_METHODS = new Set([
+  'pix', 'dinheiro', 'debito', 'deposito', 'deposito bancario', 'transferencia', 'boleto',
+  'sem forma definida', 'outros', 'cartao', 'emprestimo', 'faculdade',
+]);
+
+function normText(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripCardPrefix(s) {
+  return s.replace(/^(cartao|fatura|banco)\s+/, '').trim();
+}
+
+// Detecta possível contagem em dobro: uma fatura de cartão (ex.: "Inter" ou "C6 bank")
+// no mesmo mês em que há outro gasto avulso/fixo com forma de pagamento igual a esse cartão.
+export function duplicateWarnings(entries, month, scope = null) {
+  const active = [];
+  for (const e of entries) {
+    if (e.kind === 'income' || !occurrence(e, month)) continue;
+    const cents = scope ? shareOf(e, scope.userId) : e.amount_cents;
+    if (cents <= 0) continue;
+    active.push({ entry: e, cents, nDesc: normText(e.description), nMethod: normText(e.method) });
+  }
+
+  const out = [];
+  const seenCardIds = new Set();
+  for (const a of active) {
+    if (seenCardIds.has(a.entry.id)) continue;
+    const cardKey = stripCardPrefix(a.nDesc);
+    if (cardKey.length < 2 || GENERIC_METHODS.has(cardKey) || GENERIC_METHODS.has(a.nDesc)) continue;
+    // Considera "fatura do cartão" quando a descrição coincide com o próprio método (ex.: Inter / Inter) ou começa com "cartão/fatura".
+    const methodKey = stripCardPrefix(a.nMethod);
+    const looksLikeBill = (methodKey && (cardKey === methodKey || cardKey.includes(methodKey) || methodKey.includes(cardKey)))
+      || /^(cartao|fatura)\s+/.test(a.nDesc);
+    if (!looksLikeBill) continue;
+
+    const others = active.filter((b) => {
+      if (b.entry.id === a.entry.id) return false;
+      const bMethod = stripCardPrefix(b.nMethod);
+      if (!bMethod || GENERIC_METHODS.has(bMethod) || GENERIC_METHODS.has(b.nMethod)) return false;
+      const sameCard = bMethod === cardKey || (cardKey.length >= 4 && bMethod.includes(cardKey)) || (bMethod.length >= 4 && cardKey.includes(bMethod));
+      if (!sameCard) return false;
+      // Evita parear duas faturas do mesmo cartão entre si
+      const bDesc = stripCardPrefix(b.nDesc);
+      return bDesc !== cardKey;
+    });
+    if (!others.length) continue;
+    seenCardIds.add(a.entry.id);
+    out.push({
+      cardEntry: a.entry,
+      cardCents: a.cents,
+      items: others.map((x) => ({ entry: x.entry, cents: x.cents })),
+      overlapCents: others.reduce((t, x) => t + x.cents, 0),
+    });
+  }
+  return out;
 }
