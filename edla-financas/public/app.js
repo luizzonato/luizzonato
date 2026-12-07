@@ -2,7 +2,7 @@ import { googleConfigured, preloadGoogle, pendingRedirectToken, googleIdToken, g
 import { buildExtrato, extratoFileName } from '/extrato.js';
 import { APP_VERSION } from '/version.js';
 import {
-  KIND_LABEL, addMonths, currentMonth, monthLabel, occurrence, summarize, monthsBetween, lastSeenText, dueStatus, dueText, upcomingDues, dueAlerts, alertSummary, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL, coupleSettlement, duplicateWarnings,
+  KIND_LABEL, addMonths, currentMonth, monthLabel, occurrence, summarize, monthsBetween, lastSeenText, dueStatus, dueText, upcomingDues, dueAlerts, alertSummary, calendarDays, shareOf, levelOf, goalAlert, paceOfMonth, timeline, fairness, openSplits, fixedWeight, deltaPct, categoryCompare, endingCommitments, assess, simulate, dailyBudget, formatBRL, parseBRL, coupleSettlement, duplicateWarnings, suggestPayoff,
 } from '/calc.js';
 
 // Segurança: todo texto vindo do usuário entra na tela via textContent (nunca innerHTML).
@@ -301,19 +301,32 @@ function trendCard(scope) {
   const months = [-2, -1, 0, 1, 2, 3].map((d) => addMonths(state.month, d));
   const data = months.map((m) => ({ m, ...summarize(state.entries, m, scope, state.payments) }));
   const max = Math.max(1, ...data.flatMap((d) => [d.income, d.committed]));
-  const cols = data.map((d) => h('button', {
-    type: 'button', class: `tcol${d.m === state.month ? ' active' : ''}`, 'aria-label': `${monthLabel(d.m)}: renda ${formatBRL(d.income)}, comprometido ${formatBRL(d.committed)}`,
-    onclick: () => { state.month = d.m; render(); },
-  },
-  h('span', { class: 'tbars' },
-    h('i', { class: 'inc', cssVars: { '--h': String(Math.round((d.income / max) * 100)) } }),
-    h('i', { class: 'exp', cssVars: { '--h': String(Math.round((d.committed / max) * 100)) } })),
-  h('small', { text: new Date(Number(d.m.slice(0, 4)), Number(d.m.slice(5, 7)) - 1, 1).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '') }),
-  h('b', { text: d.income > 0 ? `${Math.round((d.committed / d.income) * 100)}%` : '—' })));
+  const hasExtra = data.some((d) => d.extraIncome > 0);
+  const cols = data.map((d) => {
+    const baseH = Math.round((d.baseIncome / max) * 100);
+    const extH = Math.round((d.extraIncome / max) * 100);
+    const incStack = h('span', { class: 'inc-stack' },
+      d.extraIncome > 0 && h('i', { class: `ext${d.baseIncome > 0 ? ' stacked' : ''}`, cssVars: { '--h': String(Math.max(extH, 3)) } }),
+      (d.baseIncome > 0 || d.extraIncome === 0) && h('i', { class: `inc${d.extraIncome > 0 ? ' under' : ''}`, cssVars: { '--h': String(baseH) } }));
+    const lbl = `${monthLabel(d.m)}: renda ${formatBRL(d.baseIncome)}${d.extraIncome > 0 ? ` + extra ${formatBRL(d.extraIncome)}` : ''}, comprometido ${formatBRL(d.committed)}`;
+    return h('button', {
+      type: 'button', class: `tcol${d.m === state.month ? ' active' : ''}`, 'aria-label': lbl, title: lbl,
+      onclick: () => { state.month = d.m; render(); },
+    },
+    h('span', { class: 'tbars' },
+      incStack,
+      h('i', { class: 'exp', cssVars: { '--h': String(Math.round((d.committed / max) * 100)) } })),
+    h('small', { text: new Date(Number(d.m.slice(0, 4)), Number(d.m.slice(5, 7)) - 1, 1).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '') }),
+    h('b', { text: d.income > 0 ? `${Math.round((d.committed / d.income) * 100)}%` : '—' }));
+  });
   return h('div', { class: 'card trend' },
     h('h3', { text: 'Evolução (renda × comprometido)' }),
     h('div', { class: 'tchart' }, cols),
-    h('p', { class: 'legend' }, h('span', { class: 'dot inc' }), 'Renda', h('span', { class: 'dot exp' }), 'Comprometido', h('span', { class: 'muted', text: '· toque num mês para abrir' })));
+    h('p', { class: 'legend' },
+      h('span', { class: 'dot inc' }), 'Renda',
+      hasExtra && h('span', { class: 'dot ext' }), hasExtra && 'Renda extra',
+      h('span', { class: 'dot exp' }), 'Comprometido',
+      h('span', { class: 'muted', text: '· toque num mês para abrir' })));
 }
 
 // ---------- Painel de análise (desktop) ----------
@@ -1249,6 +1262,21 @@ function updateTotalHint() {
       ? `Parcela de ${formatBRL(Math.round(cents / n))} por mês, em ${n}x`
       : `Total da compra: ${formatBRL(cents * n)} em ${n}x`;
   }
+  const box = $('#extra-suggest');
+  const showSug = state.kind === 'income' && !state.editingId && cents && cents > 0;
+  if (!showSug) { box.hidden = true; return; }
+  const targetMonth = /^\d{4}-\d{2}$/.test(f.start_month.value) ? f.start_month.value : state.month;
+  const { plan, remaining } = suggestPayoff(state.entries, targetMonth, cents, { userId: state.user.id }, state.payments);
+  if (!plan.length) { box.hidden = true; return; }
+  box.hidden = false;
+  box.replaceChildren(
+    h('b', { text: `💡 Melhor uso para esses ${formatBRL(cents)} agora:` }),
+    h('ul', {}, [
+      ...plan.map((p) => h('li', {},
+        h('span', { text: `${p.full ? '✓ Quita' : '→ Abate'} ${p.entry.description}${p.entry.due_day ? ` (dia ${p.entry.due_day})` : ''}` }),
+        h('b', { text: formatBRL(p.apply) }))),
+      remaining > 0 && h('li', { class: 'rem' }, h('span', { text: '✨ Sobra livre' }), h('b', { text: formatBRL(remaining) })),
+    ].filter(Boolean)));
 }
 $('#entry-form').addEventListener('input', updateTotalHint);
 

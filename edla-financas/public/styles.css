@@ -708,3 +708,14 @@ body[data-view='perfil'] .month-nav, body[data-view='sobre'] .month-nav { displa
 .settle-row .t small { font-size: 0.76rem; }
 .btn-pill { border: 0; cursor: pointer; font-weight: 700; min-height: 28px; padding: 4px 10px; }
 .dup-banner { background: rgba(255, 190, 60, 0.08); border-color: rgba(255, 190, 60, 0.45); }
+
+/* ---------- v1.7: Barra empilhada de renda extra + sugestão de uso ---------- */
+.inc-stack { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+.tbars .ext, .dot.ext { background: #38d9ff; }
+.tbars .ext.stacked { border-radius: 6px 6px 0 0; }
+.tbars .inc.under { border-radius: 0 0 3px 3px; }
+.extra-suggest { display: grid; gap: 6px; padding: 10px 12px; border-radius: 14px; background: rgba(56, 217, 255, 0.08); border: 1.5px solid rgba(56, 217, 255, 0.4); font-size: 0.85rem; }
+.extra-suggest b { color: #38d9ff; }
+.extra-suggest ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.extra-suggest li { display: flex; justify-content: space-between; gap: 8px; }
+.extra-suggest li.rem { color: var(--ok); }

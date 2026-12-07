@@ -51,6 +51,7 @@ export function shareOf(entry, userId) {
 // scope: null/undefined = tudo que está visível (casal); { userId } = só a parte dessa pessoa.
 export function summarize(entries, month, scope = null, payments = []) {
   let income = 0;
+  let extraIncome = 0;
   let committed = 0;
   let paid = 0; // gastos já pagos (a sua parte, ou a soma das partes pagas no "Casal")
   let reserved = 0; // gastos separados/reservados (ainda não pagos, mas dinheiro guardado)
@@ -110,6 +111,7 @@ export function summarize(entries, month, scope = null, payments = []) {
     if (e.kind === 'income') {
       received += doneCents;
       income += cents;
+      if (isExtraIncome(e)) extraIncome += cents;
       continue;
     }
     paid += doneCents;
@@ -123,6 +125,8 @@ export function summarize(entries, month, scope = null, payments = []) {
   const sortDesc = (map) => [...map.entries()].map(([name, cents]) => ({ name, cents })).sort((a, b) => b.cents - a.cents);
   return {
     income,
+    baseIncome: income - extraIncome,
+    extraIncome,
     committed,
     paid,
     reserved,
@@ -522,6 +526,46 @@ function normText(s) {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// Identifica renda extra / ajuda pontual (para destacar em cor separada no gráfico).
+export function isExtraIncome(e) {
+  if (!e || e.kind !== 'income') return false;
+  const d = normText(e.description);
+  if (d.includes('extra') || d.includes('ajuda') || d.includes('reembolso') || d.includes('bonus')) return true;
+  if (d.includes('salario')) return false;
+  return e.months === 1;
+}
+
+const PRIORITY_CATS = new Set(['cartao', 'emprestimo']);
+
+// Sugere onde aplicar um valor extra recebido agora, priorizando atrasadas, vencimentos mais próximos e cartões/empréstimos.
+export function suggestPayoff(entries, month, extraCents, scope, payments = [], now = new Date()) {
+  if (!extraCents || extraCents <= 0) return { plan: [], remaining: 0 };
+  const s = summarize(entries, month, scope, payments);
+  const uid = scope ? scope.userId : null;
+  const open = [];
+  for (const item of s.items) {
+    if (item.kind === 'income' || item.share_cents <= 0) continue;
+    const isPaid = uid ? item.paid_by.includes(uid) : item.paid_by.length > 0;
+    const isRes = uid ? item.reserved_by.includes(uid) : item.reserved_by.length > 0;
+    if (isPaid || isRes) continue;
+    const st = dueStatus(item, month, false, now);
+    const rank = { overdue: 0, today: 1, soon: 2, open: 3, none: 4 }[st.state] ?? 4;
+    const highRisk = PRIORITY_CATS.has(normText(item.category)) ? 0 : 1;
+    open.push({ entry: item, share: item.share_cents, st, rank, highRisk, dueDay: item.due_day || 99 });
+  }
+  open.sort((a, b) => a.rank - b.rank || a.dueDay - b.dueDay || a.highRisk - b.highRisk || a.share - b.share);
+
+  let rem = extraCents;
+  const plan = [];
+  for (const o of open) {
+    if (rem <= 0) break;
+    const apply = Math.min(rem, o.share);
+    plan.push({ entry: o.entry, share: o.share, apply, full: apply >= o.share, status: o.st });
+    rem -= apply;
+  }
+  return { plan, remaining: rem };
 }
 
 function stripCardPrefix(s) {

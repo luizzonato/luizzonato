@@ -263,3 +263,26 @@ test('v1.6: alerta de possível duplicidade em fatura de cartão', () => {
   assert.equal(warns[0].cardEntry.id, 1);
   assert.equal(warns[0].overlapCents, 8990);
 });
+
+import { isExtraIncome, suggestPayoff } from '../public/calc.js';
+test('v1.7: renda extra separada da renda base + sugestão de qual conta pagar', () => {
+  const sal = e({ id: 1, kind: 'income', description: 'Salário', amount_cents: 362697, start_month: '2026-12', months: 1, owner_id: 1 });
+  const ext = e({ id: 2, kind: 'income', description: 'Renda extra', amount_cents: 35930, start_month: '2026-12', months: 1, owner_id: 1 });
+  assert.equal(isExtraIncome(sal), false);
+  assert.equal(isExtraIncome(ext), true);
+  const s = sum2([sal, ext], '2026-12', { userId: 1 });
+  assert.equal(s.baseIncome, 362697);
+  assert.equal(s.extraIncome, 35930);
+
+  const tp = e({ id: 3, kind: 'fixed', description: 'TotalPass', amount_cents: 8990, start_month: '2026-12', due_day: 10, owner_id: 1 });
+  const age = e({ id: 4, kind: 'fixed', description: 'Age Fibra', amount_cents: 13990, start_month: '2026-12', due_day: 15, owner_id: 1 });
+  const alug = e({ id: 5, kind: 'fixed', description: 'Aluguel', amount_cents: 120000, start_month: '2026-12', due_day: 17, owner_id: 1 });
+  const c6 = e({ id: 6, kind: 'expense', description: 'C6 bank', amount_cents: 84502, start_month: '2026-12', due_day: 21, owner_id: 1 });
+  const pays = [{ entry_id: 5, month: '2026-12', user_id: 1, status: 'reserved' }]; // Aluguel já separado não entra
+  const sug = suggestPayoff([tp, age, alug, c6], '2026-12', 25000, { userId: 1 }, pays, new Date(2026, 11, 7));
+  assert.equal(sug.plan.length, 3);
+  assert.equal(sug.plan[0].entry.id, 3); assert.equal(sug.plan[0].full, true); // TotalPass dia 10 (soon)
+  assert.equal(sug.plan[1].entry.id, 4); assert.equal(sug.plan[1].full, true); // Age dia 15
+  assert.equal(sug.plan[2].entry.id, 6); assert.equal(sug.plan[2].full, false); assert.equal(sug.plan[2].apply, 25000 - 8990 - 13990);
+  assert.equal(sug.remaining, 0);
+});
