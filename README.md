@@ -8,11 +8,11 @@
 
 <br><br>
 
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-luiz--zonato-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://linkedin.com/in/luiz-zonato-ab1763106)
-[![LZ Control Deck](https://img.shields.io/badge/Repo-LZ%20Control%20Deck-0b3027?style=for-the-badge&logo=nodedotjs&logoColor=7fe0a8)](https://github.com/luizzonato/lz-control-deck)
-[![Couple Bank](https://img.shields.io/badge/Repo-Couple%20Bank-0b3027?style=for-the-badge&logo=cloudflareworkers&logoColor=e4f26f)](https://github.com/luizzonato/couple-bank)
-[![Painel Demo](https://img.shields.io/badge/Demo-Painel%20de%20Metas-111816?style=for-the-badge&logo=githubpages&logoColor=white)](https://luizzonato.github.io/painel-demo/)
-[![Catálogo Demo](https://img.shields.io/badge/Demo-Catálogo%20Online-111816?style=for-the-badge&logo=githubpages&logoColor=white)](https://luizzonato.github.io/catalogo-demo/)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge)](https://linkedin.com/in/luiz-zonato-ab1763106)
+[![LZ Control Deck](https://img.shields.io/badge/LZ%20Control%20Deck-0b3027?style=for-the-badge&logo=nodedotjs&logoColor=7fe0a8)](https://github.com/luizzonato/lz-control-deck)
+[![Couple Bank](https://img.shields.io/badge/Couple%20Bank-0b3027?style=for-the-badge&logo=cloudflareworkers&logoColor=e4f26f)](https://github.com/luizzonato/couple-bank)
+[![Painel Demo](https://img.shields.io/badge/Painel%20Demo-111816?style=for-the-badge&logo=githubpages&logoColor=white)](https://luizzonato.github.io/painel-demo/)
+[![Catálogo Demo](https://img.shields.io/badge/Catálogo%20Demo-111816?style=for-the-badge&logo=githubpages&logoColor=white)](https://luizzonato.github.io/catalogo-demo/)
 
 </div>
 
