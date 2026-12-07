@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="92" viewBox="0 0 1000 92" role="img" aria-label="Destaques: ~51 vendedores na operação, 4 projetos públicos, do SQL ao app, IA como copiloto">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07201b"/>
+      <stop offset="100%" stop-color="#0d352b"/>
+    </linearGradient>
+    <linearGradient id="ac" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7fe0a8"/>
+      <stop offset="100%" stop-color="#e4f26f"/>
+    </linearGradient>
+    <style>
+      text { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; }
+      @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+      .c1 { animation: fadeUp 0.6s 0.1s both; }
+      .c2 { animation: fadeUp 0.6s 0.25s both; }
+      .c3 { animation: fadeUp 0.6s 0.4s both; }
+      .c4 { animation: fadeUp 0.6s 0.55s both; }
+      .val { font-size: 20px; font-weight: 800; fill: url(#ac); }
+      .lbl { font-size: 12px; fill: #a7c7b9; }
+    </style>
+  </defs>
+
+  <!-- Card 1 -->
+  <g class="c1">
+    <rect x="0" y="4" width="238" height="84" rx="12" fill="url(#bg)" stroke="#7fe0a8" stroke-opacity="0.22"/>
+    <rect x="16" y="18" width="4" height="56" rx="2" fill="url(#ac)"/>
+    <text x="32" y="44" class="val">~51 vendedores</text>
+    <text x="32" y="66" class="lbl">Ferramentas em uso diário</text>
+  </g>
+
+  <!-- Card 2 -->
+  <g class="c2">
+    <rect x="254" y="4" width="238" height="84" rx="12" fill="url(#bg)" stroke="#7fe0a8" stroke-opacity="0.22"/>
+    <rect x="270" y="18" width="4" height="56" rx="2" fill="url(#ac)"/>
+    <text x="286" y="44" class="val">4 projetos públicos</text>
+    <text x="286" y="66" class="lbl">Open source e demos ao vivo</text>
+  </g>
+
+  <!-- Card 3 -->
+  <g class="c3">
+    <rect x="508" y="4" width="238" height="84" rx="12" fill="url(#bg)" stroke="#7fe0a8" stroke-opacity="0.22"/>
+    <rect x="524" y="18" width="4" height="56" rx="2" fill="url(#ac)"/>
+    <text x="540" y="44" class="val">Do ERP ao celular</text>
+    <text x="540" y="66" class="lbl">SQL, web apps, bots e PWA</text>
+  </g>
+
+  <!-- Card 4 -->
+  <g class="c4">
+    <rect x="762" y="4" width="238" height="84" rx="12" fill="url(#bg)" stroke="#7fe0a8" stroke-opacity="0.22"/>
+    <rect x="778" y="18" width="4" height="56" rx="2" fill="url(#ac)"/>
+    <text x="794" y="44" class="val">IA como copiloto</text>
+    <text x="794" y="66" class="lbl">Regra de negócio validada</text>
+  </g>
+</svg>

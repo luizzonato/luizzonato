@@ -1,34 +1,104 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="240" viewBox="0 0 1000 240" role="img" aria-label="Luiz Zonato — Gestor comercial que constrói as próprias ferramentas">
-<defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#07201b"/><stop offset="1" stop-color="#10503f"/></linearGradient>
-<linearGradient id="ac" x1="0" x2="1"><stop offset="0" stop-color="#7fe0a8"/><stop offset="1" stop-color="#e4f26f"/></linearGradient>
-<clipPath id="cp"><rect width="1000" height="240" rx="14"/></clipPath>
-<style>
-@keyframes wave{from{transform:translateX(0)}to{transform:translateX(-500px)}}
-@keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
-@keyframes grow{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
-@keyframes pulse{0%,100%{opacity:.25}50%{opacity:.7}}
-.w1{animation:wave 14s linear infinite}.w2{animation:wave 9s linear infinite}
-.t1{animation:up .9s .2s both}.t2{animation:up .9s .6s both}.t3{animation:up .9s 1s both}
-.b{transform-box:fill-box;transform-origin:bottom;animation:grow 3.6s ease-in-out infinite}
-.dot{animation:pulse 3s ease-in-out infinite}
-text{font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif}
-</style>
-</defs>
-<g clip-path="url(#cp)">
-<rect width="1000" height="240" fill="url(#bg)"/>
-<circle class="dot" cx="880" cy="40" r="70" fill="#e4f26f" opacity=".12"/>
-<circle class="dot" cx="120" cy="230" r="90" fill="#7fe0a8" opacity=".12" style="animation-delay:1.2s"/>
-<g class="w1" opacity=".35"><path d="M0 196 q125 -34 250 0 t250 0 t250 0 t250 0 t250 0 t250 0 V240 H0Z" fill="#7fe0a8"/></g>
-<g class="w2" opacity=".55"><path d="M0 210 q125 -26 250 0 t250 0 t250 0 t250 0 t250 0 t250 0 V240 H0Z" fill="#0b2f27"/></g>
-<g fill="url(#ac)">
-<rect class="b" x="770" y="90" width="26" height="90" rx="5" style="animation-delay:0s"/>
-<rect class="b" x="810" y="70" width="26" height="110" rx="5" style="animation-delay:.4s"/>
-<rect class="b" x="850" y="105" width="26" height="75" rx="5" style="animation-delay:.8s"/>
-<rect class="b" x="890" y="55" width="26" height="125" rx="5" style="animation-delay:1.2s"/>
-</g>
-<text class="t1" x="60" y="108" font-size="66" font-weight="800" fill="url(#ac)">Luiz Zonato</text>
-<text class="t2" x="62" y="148" font-size="24" fill="#e9f5ef">Gestor comercial que constrói as próprias ferramentas</text>
-<text class="t3" x="62" y="180" font-size="14" letter-spacing="3" fill="#8db3a5">VENDAS  ·  DADOS  ·  AUTOMAÇÃO COM IA</text>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260" role="img" aria-label="Luiz Zonato — Gestor comercial que constrói as próprias ferramentas">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#061915"/>
+      <stop offset="55%" stop-color="#0b3027"/>
+      <stop offset="100%" stop-color="#104c3c"/>
+    </linearGradient>
+    <linearGradient id="ac" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7fe0a8"/>
+      <stop offset="100%" stop-color="#e4f26f"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e4f26f" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#7fe0a8" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d382d" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#061c17" stop-opacity="0.82"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#7fe0a8" stroke-width="0.6" stroke-opacity="0.07"/>
+    </pattern>
+    <clipPath id="cp">
+      <rect width="1000" height="260" rx="16"/>
+    </clipPath>
+    <style>
+      text { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; }
+      @keyframes wave { from { transform: translateX(0); } to { transform: translateX(-500px); } }
+      @keyframes up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+      @keyframes pulseDot { 0%, 100% { opacity: 0.4; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.15); } }
+      @keyframes barBreath { 0%, 100% { transform: scaleY(0.84); } 50% { transform: scaleY(1); } }
+      @keyframes drawLine { 0% { stroke-dashoffset: 1; } 35%, 88% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 1; } }
+      @keyframes glow { 0%, 100% { opacity: 0.10; } 50% { opacity: 0.22; } }
+
+      .w1 { animation: wave 18s linear infinite; }
+      .w2 { animation: wave 12s linear infinite; }
+      .t0 { animation: up 0.7s 0.05s both; }
+      .t1 { animation: up 0.8s 0.2s both; }
+      .t2 { animation: up 0.8s 0.4s both; }
+      .t3 { animation: up 0.8s 0.6s both; }
+      .card { animation: up 0.9s 0.35s both; }
+      .b { transform-box: fill-box; transform-origin: bottom; animation: barBreath 4.2s ease-in-out infinite; }
+      .spark { stroke-dasharray: 1; animation: drawLine 7s ease-in-out infinite; }
+      .live { transform-box: fill-box; transform-origin: center; animation: pulseDot 2.2s ease-in-out infinite; }
+      .orb { animation: glow 5s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cp)">
+    <rect width="1000" height="260" fill="url(#bg)"/>
+    <rect width="1000" height="260" fill="url(#grid)"/>
+
+    <!-- Ambient glows -->
+    <circle class="orb" cx="840" cy="40" r="120" fill="#e4f26f"/>
+    <circle class="orb" cx="110" cy="245" r="110" fill="#7fe0a8" style="animation-delay: 2s"/>
+
+    <!-- Subtle waves -->
+    <g class="w1" opacity="0.22">
+      <path d="M0 218 q125 -28 250 0 t250 0 t250 0 t250 0 t250 0 t250 0 V260 H0Z" fill="#7fe0a8"/>
+    </g>
+    <g class="w2" opacity="0.45">
+      <path d="M0 230 q125 -20 250 0 t250 0 t250 0 t250 0 t250 0 t250 0 V260 H0Z" fill="#07201b"/>
+    </g>
+
+    <!-- Status pill -->
+    <g class="t0">
+      <rect x="56" y="34" width="332" height="28" rx="14" fill="#0d382d" stroke="#7fe0a8" stroke-opacity="0.32" stroke-width="1"/>
+      <circle class="live" cx="74" cy="48" r="4.5" fill="#e4f26f"/>
+      <text x="88" y="52.5" font-size="11.5" font-weight="600" letter-spacing="1.6" fill="#cde8db">VENDAS · DADOS · IA EM PRODUÇÃO</text>
+    </g>
+
+    <!-- Main typography -->
+    <text class="t1" x="56" y="132" font-size="60" font-weight="800" fill="url(#ac)">Luiz Zonato</text>
+    <text class="t2" x="58" y="170" font-size="22" font-weight="500" fill="#edf7f2">Gestor comercial que constrói as próprias ferramentas</text>
+    <text class="t3" x="58" y="202" font-size="13.5" fill="#8db3a5">Painéis comerciais · Web apps · Automações · Agentes de IA para operação real</text>
+
+    <!-- Right analytics card -->
+    <g class="card">
+      <rect x="676" y="38" width="272" height="174" rx="14" fill="url(#cardBg)" stroke="#7fe0a8" stroke-opacity="0.22" stroke-width="1"/>
+      <text x="696" y="64" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#8db3a5">PERFORMANCE · LIVE</text>
+      <circle class="live" cx="928" cy="60" r="4" fill="#7fe0a8"/>
+
+      <!-- Horizontal guides -->
+      <line x1="696" y1="100" x2="928" y2="100" stroke="#7fe0a8" stroke-opacity="0.10"/>
+      <line x1="696" y1="138" x2="928" y2="138" stroke="#7fe0a8" stroke-opacity="0.10"/>
+      <line x1="696" y1="176" x2="928" y2="176" stroke="#7fe0a8" stroke-opacity="0.16"/>
+
+      <!-- Animated bars -->
+      <g fill="url(#barGrad)">
+        <rect class="b" x="704" y="132" width="28" height="44" rx="5" style="animation-delay: 0s"/>
+        <rect class="b" x="748" y="114" width="28" height="62" rx="5" style="animation-delay: 0.35s"/>
+        <rect class="b" x="792" y="124" width="28" height="52" rx="5" style="animation-delay: 0.7s"/>
+        <rect class="b" x="836" y="96" width="28" height="80" rx="5" style="animation-delay: 1.05s"/>
+        <rect class="b" x="880" y="78" width="28" height="98" rx="5" style="animation-delay: 1.4s"/>
+      </g>
+
+      <!-- Trend sparkline -->
+      <path class="spark" pathLength="1" d="M 718 126 L 762 108 L 806 116 L 850 90 L 894 72" fill="none" stroke="#e4f26f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle class="live" cx="894" cy="72" r="4.5" fill="#e4f26f"/>
+
+      <text x="696" y="198" font-size="11" fill="#8db3a5">SQL · Node.js · Cloudflare · Claude</text>
+    </g>
+  </g>
 </svg>
