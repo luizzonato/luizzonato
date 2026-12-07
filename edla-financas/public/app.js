@@ -350,7 +350,8 @@ function kpiCard(s, scope) {
     tile(s.leftover < 0 ? 'Faltando' : 'Sobra', Math.abs(s.leftover), deltaTag(s.leftover, prev.leftover, true), s.leftover < 0 ? 'neg' : ''),
     tile('Recebido', s.received),
     tile('Pago', s.paid),
-    tile('A pagar', s.toPay));
+    tile(s.reserved > 0 ? 'Falta arrumar' : 'A pagar', s.reserved > 0 ? s.uncovered : s.toPay,
+      s.reserved > 0 ? h('small', { class: 'delta flat', text: `🏦 ${formatBRL(s.reserved)} separado` }) : null));
 }
 
 function coupleCard() {

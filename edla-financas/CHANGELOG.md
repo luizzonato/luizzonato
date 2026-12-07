@@ -3,6 +3,9 @@
 Formato `1.MENOR.CORREÇÃO`: o MENOR sobe a cada função nova e a CORREÇÃO sobe em consertos.
 A versão do app fica em `public/version.js` (e aparece na aba Sobre).
 
+## 1.7.1 — 07/12/2026
+- Card de KPIs no topo do desktop agora mostra **Falta arrumar** (já descontando o valor marcado como **Separado**) com o detalhe `🏦 R$ X separado`.
+
 ## 1.7.0 — 07/12/2026
 - Gráfico **Evolução (renda × comprometido)** agora empilha a **Renda extra** em cor diferente (azul-ciano) sobre a barra verde da renda fixa, deixando claro quanto veio de ajuda/extra no mês.
 - Ao lançar uma **Renda extra**, o app sugere automaticamente em quais contas em aberto é melhor aplicar aquele valor (priorizando atrasadas, vencimentos próximos e cartões/empréstimos).
